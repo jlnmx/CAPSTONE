@@ -438,7 +438,7 @@ export default function ResidentIncidentReport() {
             <ThemeAwareView style={successStyles.icon}><MaterialCommunityIcons name="check" size={27} color="#FFFFFF" /></ThemeAwareView>
             <Text style={successStyles.title}>{successTitle}</Text>
             <Text style={successStyles.message}>{successMessage}</Text>
-            <AnimatedPressable style={successStyles.primaryButton} onPress={() => { setIsSuccessVisible(false); router.replace('/(resident)/incidents'); }} accessibilityRole="button">
+            <AnimatedPressable style={successStyles.primaryButton} onPress={() => { setIsSuccessVisible(false); router.navigate('/(resident)/incidents'); }} accessibilityRole="button">
               <Text style={successStyles.primaryButtonText}>View incidents</Text>
             </AnimatedPressable>
             <AnimatedPressable style={successStyles.closeButton} onPress={() => setIsSuccessVisible(false)} accessibilityRole="button">
