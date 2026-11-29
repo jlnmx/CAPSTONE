@@ -91,6 +91,15 @@ export default function ResidentIncidentReport() {
 
   useEffect(() => { void loadLocation(); }, []);
 
+  useEffect(() => {
+    if (!isSuccessVisible) return undefined;
+    const redirectTimer = setTimeout(() => {
+      setIsSuccessVisible(false);
+      router.navigate('/(resident)/incidents');
+    }, 2500);
+    return () => clearTimeout(redirectTimer);
+  }, [isSuccessVisible, router]);
+
   const addPhotos = async (source: 'camera' | 'library') => {
     if (photos.length >= 4) return;
     setError('');
@@ -432,21 +441,19 @@ export default function ResidentIncidentReport() {
           </ThemeAwarePressable>
         </ThemeAwarePressable>
       </Modal>
-      <Modal transparent visible={isSuccessVisible} animationType="fade" onRequestClose={() => setIsSuccessVisible(false)}>
-        <ThemeAwarePressable style={successStyles.backdrop} onPress={() => setIsSuccessVisible(false)}>
-          <ThemeAwarePressable style={successStyles.card} onPress={(event) => event.stopPropagation()}>
+      {isSuccessVisible && (
+        <ThemeAwareView style={successStyles.backdrop} accessibilityLiveRegion="polite">
+          <ThemeAwareView style={successStyles.card}>
             <ThemeAwareView style={successStyles.icon}><MaterialCommunityIcons name="check" size={27} color="#FFFFFF" /></ThemeAwareView>
             <Text style={successStyles.title}>{successTitle}</Text>
             <Text style={successStyles.message}>{successMessage}</Text>
             <AnimatedPressable style={successStyles.primaryButton} onPress={() => { setIsSuccessVisible(false); router.navigate('/(resident)/incidents'); }} accessibilityRole="button">
-              <Text style={successStyles.primaryButtonText}>View incidents</Text>
+              <Text style={successStyles.primaryButtonText}>View current incidents</Text>
             </AnimatedPressable>
-            <AnimatedPressable style={successStyles.closeButton} onPress={() => setIsSuccessVisible(false)} accessibilityRole="button">
-              <Text style={successStyles.closeButtonText}>Done</Text>
-            </AnimatedPressable>
-          </ThemeAwarePressable>
-        </ThemeAwarePressable>
-      </Modal>
+            <Text style={successStyles.redirectHint}>Opening current incidents…</Text>
+          </ThemeAwareView>
+        </ThemeAwareView>
+      )}
       <PhotoViewer uris={photos.map((photo) => photo.uri)} startIndex={viewerIndex} onClose={() => setViewerIndex(null)} />
     </ThemeAwareSafeAreaView>
   );
@@ -548,13 +555,12 @@ const confirmationStyles = StyleSheet.create({
 });
 
 const successStyles = StyleSheet.create({
-  backdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.52)' },
+  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1000, elevation: 20, alignItems: 'center', justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.52)' },
   card: { width: '100%', maxWidth: 420, alignItems: 'center', padding: 24, borderWidth: 1, borderColor: '#E2EAE2', borderRadius: 23, backgroundColor: Colors.surface, shadowColor: '#0B2411', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.2, shadowRadius: 22, elevation: 10 },
   icon: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: GREEN },
   title: { marginTop: 16, color: Colors.text, fontFamily: kitFonts.heading, fontSize: 18, lineHeight: 24, textAlign: 'center' },
   message: { marginTop: 8, color: Colors.textMuted, fontFamily: kitFonts.medium, fontSize: 13, lineHeight: 20, textAlign: 'center' },
   primaryButton: { alignSelf: 'stretch', minHeight: 48, marginTop: 20, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: GREEN },
   primaryButtonText: { color: '#FFFFFF', fontFamily: kitFonts.bold, fontSize: 13 },
-  closeButton: { minHeight: 42, marginTop: 5, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
-  closeButtonText: { color: GREEN, fontFamily: kitFonts.bold, fontSize: 12 },
+  redirectHint: { marginTop: 10, color: Colors.textMuted, fontFamily: kitFonts.medium, fontSize: 11 },
 });
