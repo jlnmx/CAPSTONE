@@ -6,6 +6,7 @@ import { getCenterEvacuationRegistrations, getCenters, updateEvacuationRegistrat
 import type { CenterRecord, EvacuationRegistrationRecord } from '../types';
 import { EmptyState, InlineNotice, LoadingState, MetricCard, PageHeading } from '../components/UI';
 import { AddEvacueeModal } from './RecordsView';
+import { formatPercentage } from '../format';
 
 type StatusFilter = 'active' | 'all' | EvacuationRegistrationRecord['status'];
 type SortOrder = 'recent' | 'oldest' | 'name';
@@ -105,7 +106,7 @@ export default function CenterDetailView() {
   </div>;
 
   const remaining = Math.max(0, center.capacity - center.currentOccupancy);
-  const occupancyPercent = center.capacity > 0 ? Math.min(100, Math.round(center.currentOccupancy / center.capacity * 100)) : 0;
+  const occupancyPercent = center.capacity > 0 ? Math.min(100, center.currentOccupancy / center.capacity * 100) : 0;
   const fillTone = occupancyPercent >= 90 ? 'capacity-danger' : occupancyPercent >= 70 ? 'capacity-warning' : 'capacity-good';
 
   return <div className="page-content center-detail-page">
@@ -123,7 +124,7 @@ export default function CenterDetailView() {
     {actionError && <InlineNotice tone="error">{actionError}</InlineNotice>}
 
     <div className="center-detail-metrics">
-      <MetricCard label="Current occupancy" value={`${center.currentOccupancy} / ${center.capacity}`} detail={`${occupancyPercent}% of center capacity`} icon={Building2} tone={occupancyPercent >= 90 ? 'red' : 'green'} />
+      <MetricCard label="Current occupancy" value={`${center.currentOccupancy} / ${center.capacity}`} detail={`${formatPercentage(occupancyPercent)} of center capacity`} icon={Building2} tone={occupancyPercent >= 90 ? 'red' : 'green'} />
       <MetricCard label="Spaces remaining" value={remaining} detail={center.status.replace('_', ' ')} icon={MapPin} tone={remaining === 0 ? 'red' : remaining < 20 ? 'amber' : 'green'} />
       <MetricCard label="Active households" value={activeRegistrations.length} detail="Not yet released" icon={Users} tone="blue" />
       <MetricCard label="People sheltered" value={evacuatedPeople} detail={`${evacuatedHouseholds} active households`} icon={Check} tone="green" />

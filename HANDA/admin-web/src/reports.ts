@@ -1,4 +1,5 @@
 import type { AdminSnapshot, IncidentRecord } from './types';
+import { formatPercentage, roundPercentage } from './format';
 
 type AnalyticsReportOptions = {
   scope: string;
@@ -180,7 +181,7 @@ export function buildAnalyticsReportHtml(data: AdminSnapshot, options: Analytics
   const openCenters = centers.filter((center) => center.status !== 'closed');
   const capacity = openCenters.reduce((total, center) => total + Math.max(0, center.capacity), 0);
   const occupied = openCenters.reduce((total, center) => total + Math.max(0, center.currentOccupancy), 0);
-  const utilization = capacity ? Math.round(occupied / capacity * 100) : 0;
+  const utilization = capacity ? occupied / capacity * 100 : 0;
   const incidentStatuses = groupCounts(incidents, (incident) => incident.status.replace(/[_-]/g, ' '));
   const incidentTypes = groupCounts(incidents, (incident) => incident.type);
   const incidentMonths = monthSeries(incidents, (incident) =>   timestampUtc(incident.createdAt), now);
@@ -197,7 +198,7 @@ export function buildAnalyticsReportHtml(data: AdminSnapshot, options: Analytics
   ];
   const centerUtilization = centers.map((center) => ({
     label: center.name,
-    count: center.capacity > 0 ? Math.round(center.currentOccupancy / center.capacity * 100) : 0,
+    count: center.capacity > 0 ? roundPercentage(center.currentOccupancy / center.capacity * 100) : 0,
   })).sort((left, right) => right.count - left.count || left.label.localeCompare(right.label));
   const metrics = [
     ...(options.includeIncidents ? [
@@ -207,7 +208,7 @@ export function buildAnalyticsReportHtml(data: AdminSnapshot, options: Analytics
     ] : []),
     ...(options.includeEvacuation ? [
       metricCard('Evacuee records', evacuees.length, 'Registered evacuees and household members'),
-      metricCard('Center utilization', capacity ? `${utilization}%` : '—', `${occupied} occupied of ${capacity} available places`),
+      metricCard('Center utilization', capacity ? formatPercentage(utilization) : '—', `${occupied} occupied of ${capacity} available places`),
       metricCard('Evacuation centers', centers.length, `${openCenters.length} not marked closed`),
     ] : []),
   ].join('');
@@ -258,7 +259,7 @@ export function buildAnalyticsReportHtml(data: AdminSnapshot, options: Analytics
         centers.map((center) => [
           center.name, center.location, center.status, center.capacity, center.currentOccupancy,
           Math.max(0, center.capacity - center.currentOccupancy),
-          center.capacity ? `${Math.round(center.currentOccupancy / center.capacity * 100)}%` : '—',
+          center.capacity ? formatPercentage(center.currentOccupancy / center.capacity * 100) : '—',
         ]),
       )}</article>
     </section>` : '';

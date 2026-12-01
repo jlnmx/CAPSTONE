@@ -6,6 +6,7 @@ import type { AdminSnapshot, LogRecord } from '../types';
 import { useAuth } from '../auth';
 import { EmptyState, InlineNotice, LoadingState, MetricCard, PageHeading } from '../components/UI';
 import { buildAnalyticsReportHtml, downloadReportFile } from '../reports';
+import { formatPercentage } from '../format';
 
 const blankSnapshot: AdminSnapshot = { incidents: [], evacuees: [], centers: [], activePersonnel: 0, source: 'unavailable' };
 
@@ -45,7 +46,7 @@ export function AnalyticsView() {
     {!hasScope && <InlineNotice>Your sub-admin category has not been assigned. Contact a superadmin to enable department access.</InlineNotice>}
     {error && <InlineNotice>{error}</InlineNotice>}
     {loading ? <LoadingState label="Calculating operational metrics" /> : <>
-      <div className="metric-grid">{canSeeEvacuation && <MetricCard label="Evacuees registered" value={data.evacuees.length} detail="Assigned evacuation records" icon={Activity} />}{canSeeIncidents && <MetricCard label="Incidents reported" value={data.incidents.length} detail={`${data.incidents.filter((item) => item.status !== 'resolved').length} active`} icon={AlertTriangle} tone="red" />}{canSeeIncidents && <MetricCard label="Resolution rate" value={`${resolution}%`} detail={`${resolved} resolved incidents`} icon={Check} tone="green" />}{canSeeEvacuation && <MetricCard label="Center utilization" value={capacity ? `${Math.round(occupied / capacity * 100)}%` : '—'} detail={`${occupied} of ${capacity} places`} icon={Cloud} tone="blue" />}</div>
+      <div className="metric-grid">{canSeeEvacuation && <MetricCard label="Evacuees registered" value={data.evacuees.length} detail="Assigned evacuation records" icon={Activity} />}{canSeeIncidents && <MetricCard label="Incidents reported" value={data.incidents.length} detail={`${data.incidents.filter((item) => item.status !== 'resolved').length} active`} icon={AlertTriangle} tone="red" />}{canSeeIncidents && <MetricCard label="Resolution rate" value={`${resolution}%`} detail={`${resolved} resolved incidents`} icon={Check} tone="green" />}{canSeeEvacuation && <MetricCard label="Center utilization" value={capacity ? formatPercentage(occupied / capacity * 100) : '—'} detail={`${occupied} of ${capacity} places`} icon={Cloud} tone="blue" />}</div>
       <div className="dashboard-grid analytics-grid">
         {canSeeEvacuation && <section className="surface-panel activity-panel analytics-registration-panel">
           <div className="panel-heading"><div><p className="eyebrow">REGISTRATION TREND</p><h2>Evacuees by day</h2><p className="panel-subtitle">New records during the last seven days</p></div></div>
@@ -67,7 +68,7 @@ export function AnalyticsView() {
         </section>}
         {canSeeEvacuation && <section className="surface-panel utilization-panel">
           <p className="eyebrow">SHELTER READINESS</p><h2>Center capacity</h2><p className="panel-subtitle">Occupancy in centers not marked closed</p>
-          <div className="utilization-number">{capacity ? `${Math.round(occupied / capacity * 100)}%` : '—'}</div>
+          <div className="utilization-number">{capacity ? formatPercentage(occupied / capacity * 100) : '—'}</div>
           <div className="capacity-track"><span className="capacity-good" style={{ width: `${capacity ? Math.min(occupied / capacity * 100, 100) : 0}%` }} /></div>
           <div className="utilization-meta"><span>Occupied <strong>{occupied}</strong></span><span>Available <strong>{Math.max(0, capacity - occupied)}</strong></span></div>
         </section>}
