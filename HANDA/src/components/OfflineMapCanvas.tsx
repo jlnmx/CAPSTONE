@@ -15,6 +15,7 @@ export type OfflineMapPoint = {
   latitude: number;
   longitude: number;
   color?: string;
+  glow?: boolean;
 };
 
 type Props = {
@@ -93,7 +94,20 @@ export default function OfflineMapCanvas({ points, onSelect, hazardVisibility, o
             accessibilityRole="button"
             accessibilityLabel={`${point.title}${point.description ? `, ${point.description}` : ''}`}
           >
-            <ThemeAwareView style={[styles.dot, { backgroundColor: point.color ?? Colors.primary }]} />
+            {point.glow ? (
+              <ThemeAwareView
+                style={[
+                  styles.glow,
+                  {
+                    borderColor: `${point.color ?? Colors.primary}80`,
+                    backgroundColor: `${point.color ?? Colors.primary}30`,
+                    shadowColor: point.color ?? Colors.primary,
+                  },
+                ]}
+              >
+                <ThemeAwareView style={[styles.dot, { backgroundColor: point.color ?? Colors.primary }]} />
+              </ThemeAwareView>
+            ) : <ThemeAwareView style={[styles.dot, { backgroundColor: point.color ?? Colors.primary }]} />}
             <Text numberOfLines={1} style={styles.markerLabel}>{point.title}</Text>
             {selected && point.description ? <Text numberOfLines={2} style={styles.markerDescription}>{point.description}</Text> : null}
           </ThemeAwarePressable>
@@ -112,5 +126,6 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5 },
   markerLabel: { flexShrink: 1, color: '#17212B', fontSize: 9, fontWeight: '700' },
   markerDescription: { position: 'absolute', top: 27, left: 0, width: 150, padding: 5, borderRadius: 4, backgroundColor: '#FFFFFF', color: '#526052', fontSize: 9, elevation: 2 },
+  glow: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderRadius: 10, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.7, shadowRadius: 8, elevation: 6 },
   empty: { alignSelf: 'center', marginTop: 60, color: '#526052', fontSize: 12, textAlign: 'center' },
 });

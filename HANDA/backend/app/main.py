@@ -1309,12 +1309,14 @@ def list_incidents(connection: psycopg.Connection = Depends(get_connection), use
         return connection.execute(
             """
             SELECT id, type, location_text AS location, status, created_at,
-                   COALESCE(reporter_user_id = %s, FALSE) AS is_own_report
+                   COALESCE(reporter_user_id = %s, FALSE) AS is_own_report,
+                   CASE WHEN reporter_user_id = %s THEN latitude END AS latitude,
+                   CASE WHEN reporter_user_id = %s THEN longitude END AS longitude
             FROM incidents
             WHERE status <> 'resolved'
             ORDER BY created_at DESC
             """,
-            (user.id,),
+            (user.id, user.id, user.id),
         ).fetchall()
 
     # Responders only receive incidents that are currently dispatched to them.

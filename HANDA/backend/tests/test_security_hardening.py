@@ -33,12 +33,14 @@ class SecurityHardeningTests(unittest.TestCase):
             "location": "Poblacion",
             "status": "in_progress",
             "is_own_report": True,
+            "latitude": 14.3,
+            "longitude": 121.08,
             "created_at": "2026-11-17T00:00:00Z",
         }]
 
         result = main.list_incidents(connection, CurrentUser("resident-1", "", "", "resident", 0))
 
-        self.assertEqual(set(result[0]), {"id", "type", "location", "status", "is_own_report", "created_at"})
+        self.assertEqual(set(result[0]), {"id", "type", "location", "status", "is_own_report", "latitude", "longitude", "created_at"})
         self.assertEqual(result[0]["status"], "in_progress")
         self.assertTrue(result[0]["is_own_report"])
         self.assertNotIn("reporter_user_id", result[0])
@@ -46,10 +48,11 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("WHERE status <> 'resolved'", query)
         self.assertNotIn("OR reporter_user_id", query)
         self.assertIn("COALESCE(reporter_user_id = %s, FALSE) AS is_own_report", query)
-        self.assertEqual(connection.execute.call_args.args[1], ("resident-1",))
         self.assertNotIn("description", query)
         self.assertNotIn("photo_uris", query)
-        self.assertNotIn("latitude", query)
+        self.assertIn("CASE WHEN reporter_user_id = %s THEN latitude END AS latitude", query)
+        self.assertIn("CASE WHEN reporter_user_id = %s THEN longitude END AS longitude", query)
+        self.assertEqual(connection.execute.call_args.args[1], ("resident-1", "resident-1", "resident-1"))
 
     def test_responder_and_admin_incident_lists_keep_operational_details(self):
         for role in ("responder", "admin"):

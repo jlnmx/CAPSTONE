@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ThemedText as Text } from '@components/ThemedText';
 import { Colors } from '@constants/colors';
+import { incidentStatusColor } from '@constants/incidentStatus';
 import { CurrentLocationMapProps } from './CurrentLocationMap';
 import useMapConnectivity from '@services/map/useMapConnectivity';
 import { loadGoogleMapsApi } from '@services/map/googleMapsWeb';
@@ -34,7 +35,13 @@ export default function CurrentLocationMap({ coordinate }: CurrentLocationMapPro
       });
       mapRef.current = map;
       if (coordinate) {
-        markerRef.current = new google.maps.Marker({ map, position, title: 'Your current location' });
+        const color = incidentStatusColor('reported');
+        markerRef.current = new google.maps.Marker({
+          map,
+          position,
+          title: 'Reported incident location',
+          icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: color, fillOpacity: 1, strokeColor: color, strokeOpacity: 0.45, strokeWeight: 7 },
+        });
       }
     }).catch((error: unknown) => {
       if (active) setLoadError(error instanceof Error ? error.message : 'Google Maps could not be loaded.');
@@ -50,10 +57,11 @@ export default function CurrentLocationMap({ coordinate }: CurrentLocationMapPro
   if (isOnline === null) return <MapState label="Checking map connectivity..." />;
   if (!isOnline) return <OfflineMapCanvas points={coordinate ? [{
     id: 'current-location',
-    title: 'Your location',
+    title: 'Reported incident',
     latitude: coordinate.latitude,
     longitude: coordinate.longitude,
-    color: Colors.primary,
+    color: incidentStatusColor('reported'),
+    glow: true,
   }] : []} />;
   if (loadError) return <MapState label={loadError} />;
 

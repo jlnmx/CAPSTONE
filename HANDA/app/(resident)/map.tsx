@@ -11,36 +11,68 @@ import { Reveal, kitFonts } from '@components/IncidentCardKit';
 import { Colors } from '@constants/colors';
 import { useTheme } from '@hooks/useTheme';
 import { fetchJsonWithCache } from '@services/offlineCache';
+import { authenticatedFetch } from '@services/apiClient';
 import type { MapEvacuationCenter } from '@/types/index';
 import type { MapNavigationTarget } from '@components/MapNavigation.types';
+import type { MapIncidentPoint } from '@components/LeafletMap.types';
 
 const GREEN = '#D45B92';
 
 export default function ResidentMapScreen() {
   const { palette } = useTheme();
   const [centers, setCenters] = useState<MapEvacuationCenter[]>([]);
+  const [incidents, setIncidents] = useState<MapIncidentPoint[]>([]);
   const [selectedCenter, setSelectedCenter] = useState<MapEvacuationCenter | null>(null);
   const [navigationTarget, setNavigationTarget] = useState<MapNavigationTarget | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const loadCenters = useCallback(async () => {
-    try {
-      const { data, fromCache } = await fetchJsonWithCache<MapEvacuationCenter[]>('/api/v1/centers');
-      setCenters(data);
-      setError(fromCache ? 'Offline: showing saved evacuation center information.' : '');
-    } catch {
-      setError('Evacuation center locations are unavailable. Check your connection and try again.');
-    } finally {
-      setIsLoading(false);
+  const loadMapData = useCallback(async () => {
+    const [centerResult, incidentResult] = await Promise.allSettled([
+      fetchJsonWithCache<MapEvacuationCenter[]>('/api/v1/centers'),
+      authenticatedFetch('/api/v1/incidents').then(async (response) => {
+        if (!response.ok) throw new Error(`Incident service returned ${response.status}.`);
+        return await response.json() as Array<Record<string, unknown>>;
+      }),
+    ]);
+    const messages: string[] = [];
+
+    if (centerResult.status === 'fulfilled') {
+      setCenters(centerResult.value.data);
+      if (centerResult.value.fromCache) messages.push('Offline: showing saved evacuation center information.');
+    } else {
+      messages.push('Evacuation center locations are unavailable.');
     }
+
+    if (incidentResult.status === 'fulfilled') {
+      setIncidents(incidentResult.value.flatMap((record) => {
+        if (record.is_own_report !== true || record.latitude == null || record.longitude == null) return [];
+        const latitude = Number(record.latitude);
+        const longitude = Number(record.longitude);
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+        return [{
+          id: String(record.id),
+          type: String(record.type ?? 'Incident'),
+          location: String(record.location ?? 'Location unavailable'),
+          status: String(record.status ?? 'reported'),
+          latitude,
+          longitude,
+        }];
+      }));
+    } else {
+      setIncidents([]);
+      messages.push('Your live incident markers could not be refreshed.');
+    }
+
+    setError(messages.join(' '));
+    setIsLoading(false);
   }, []);
 
   useFocusEffect(useCallback(() => {
-    void loadCenters();
-    const refresh = setInterval(() => void loadCenters(), 15_000);
+    void loadMapData();
+    const refresh = setInterval(() => void loadMapData(), 15_000);
     return () => clearInterval(refresh);
-  }, [loadCenters]));
+  }, [loadMapData]));
 
   const selectCenter = useCallback((centerId: string) => {
     setSelectedCenter(centers.find((center) => center.id === centerId) ?? null);
@@ -64,7 +96,7 @@ export default function ResidentMapScreen() {
           <ThemeAwareView style={styles.headerCopy}>
             <Text style={styles.eyebrow}>COMMUNITY INFORMATION</Text>
             <Text style={styles.title}>Evacuation map</Text>
-            <Text style={styles.subtitle}>Center locations and live availability</Text>
+            <Text style={styles.subtitle}>Your active reports and evacuation center availability</Text>
           </ThemeAwareView>
           <ThemeAwareView style={styles.headerIcon}><MaterialCommunityIcons name="map-marker-radius-outline" size={22} color={Colors.white} /></ThemeAwareView>
         </ThemeAwareView>
@@ -79,11 +111,12 @@ export default function ResidentMapScreen() {
         </Reveal>
 
         <ThemeAwareView style={[styles.mapFrame, { borderColor: palette.border }]}>
-          {isLoading && centers.length === 0 ? (
-            <ThemeAwareView style={[styles.mapState, { backgroundColor: palette.surfaceMuted }]}><ActivityIndicator color={GREEN} /><Text style={[styles.stateText, { color: palette.textMuted }]}>Loading center locations...</Text></ThemeAwareView>
+          {isLoading && centers.length === 0 && incidents.length === 0 ? (
+            <ThemeAwareView style={[styles.mapState, { backgroundColor: palette.surfaceMuted }]}><ActivityIndicator color={GREEN} /><Text style={[styles.stateText, { color: palette.textMuted }]}>Loading map information...</Text></ThemeAwareView>
           ) : (
             <LeafletMap
               centers={centers}
+              incidents={incidents}
               onSelectCenter={selectCenter}
               navigationTarget={navigationTarget}
               onNavigationTargetChange={setNavigationTarget}
@@ -94,7 +127,7 @@ export default function ResidentMapScreen() {
 
         <ThemeAwareView style={styles.footerRow}>
           <MaterialCommunityIcons name="gesture-tap" size={18} color={GREEN} />
-          <Text style={[styles.footerText, { color: palette.textMuted }]}>Search or tap an evacuation center, then choose Navigate for in-app routes and directions.</Text>
+          <Text style={[styles.footerText, { color: palette.textMuted }]}>Your incident pins glow in their current status color. Tap an evacuation center and choose Navigate for directions.</Text>
         </ThemeAwareView>
       </ThemeAwareScrollView>
 

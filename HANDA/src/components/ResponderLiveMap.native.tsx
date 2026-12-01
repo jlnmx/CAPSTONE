@@ -7,6 +7,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ThemedText as Text } from '@components/ThemedText';
 import { Colors } from '@constants/colors';
 import { incidentStatusColor, isActiveIncidentStatus } from '@constants/incidentStatus';
+import IncidentMapMarker from './IncidentMapMarker';
 import { useAuth } from '@hooks/useAuth';
 import { useEvacuationCenterFeed, useIncidentFeed, useResponderLive } from '@hooks/useRealtime';
 import { getResponderData, ResponderDataSnapshot } from '@services/responderData';
@@ -169,9 +170,13 @@ export default function ResponderLiveMap() {
           <Marker
             key={`incident-${incident.id}`}
             coordinate={{ latitude: incident.latitude, longitude: incident.longitude }}
-            pinColor={incidentStatusColor(incident.status)}
+            title={incident.type}
+            description={incident.status.replace(/_/g, ' ')}
+            anchor={{ x: 0.5, y: 0.5 }}
             onPress={() => setSelectedLocation({ kind: 'incident', id: incident.id })}
-          />
+          >
+            <IncidentMapMarker color={incidentStatusColor(incident.status)} />
+          </Marker>
         ))}
         {Object.values(responders).flatMap((responder) => {
           if (!responder.location || responder.user_id === user?.id) return [];
@@ -324,6 +329,7 @@ function toOfflinePoints(data: ResponderDataSnapshot): OfflineMapPoint[] {
         latitude: incident.latitude,
         longitude: incident.longitude,
         color: incidentStatusColor(incident.status),
+        glow: true,
       }]),
   ];
 }

@@ -6,7 +6,10 @@ import * as Location from 'expo-location';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ThemedText as Text } from '@components/ThemedText';
 import { Colors } from '@constants/colors';
+import { incidentStatusColor, incidentStatusLabel, isActiveIncidentStatus } from '@constants/incidentStatus';
 import type { MapEvacuationCenter } from '@/types/index';
+import type { MapIncidentPoint } from './LeafletMap.types';
+import IncidentMapMarker from './IncidentMapMarker';
 import useMapConnectivity from '@services/map/useMapConnectivity';
 import OfflineMapCanvas from './OfflineMapCanvas';
 import type { OfflineMapPoint } from './OfflineMapCanvas';
@@ -29,6 +32,7 @@ const MAPS_API_KEY = Platform.OS === 'ios'
 
 interface LeafletMapProps {
   centers?: MapEvacuationCenter[];
+  incidents?: MapIncidentPoint[];
   onSelectCenter?: (centerId: string) => void;
   navigationTarget?: MapNavigationTarget | null;
   onNavigationTargetChange?: (target: MapNavigationTarget | null) => void;
@@ -38,7 +42,7 @@ function MapMessage({ children }: { children: string }) {
   return <ThemeAwareView style={styles.message}><Text style={styles.messageText}>{children}</Text></ThemeAwareView>;
 }
 
-export default function LeafletMap({ centers = [], onSelectCenter, navigationTarget = null, onNavigationTargetChange }: LeafletMapProps) {
+export default function LeafletMap({ centers = [], incidents = [], onSelectCenter, navigationTarget = null, onNavigationTargetChange }: LeafletMapProps) {
   const isOnline = useMapConnectivity();
   const mapRef = useRef<MapView>(null);
   const [query, setQuery] = useState('');
@@ -51,14 +55,28 @@ export default function LeafletMap({ centers = [], onSelectCenter, navigationTar
     center.latitude != null && center.longitude != null
       && Number.isFinite(Number(center.latitude)) && Number.isFinite(Number(center.longitude))
   )), [centers]);
-  const localSuggestions = useMemo<MapSearchSuggestion[]>(() => validCenters.map((center) => ({
-    id: `center-${center.id}`,
-    title: center.name,
-    subtitle: center.location || 'Evacuation center',
-    latitude: Number(center.latitude),
-    longitude: Number(center.longitude),
-    kind: 'center',
-  })), [validCenters]);
+  const validIncidents = useMemo(() => incidents.filter((incident) => (
+    isActiveIncidentStatus(incident.status)
+      && Number.isFinite(incident.latitude) && Number.isFinite(incident.longitude)
+  )), [incidents]);
+  const localSuggestions = useMemo<MapSearchSuggestion[]>(() => [
+    ...validCenters.map((center) => ({
+      id: `center-${center.id}`,
+      title: center.name,
+      subtitle: center.location || 'Evacuation center',
+      latitude: Number(center.latitude),
+      longitude: Number(center.longitude),
+      kind: 'center' as const,
+    })),
+    ...validIncidents.map((incident) => ({
+      id: `incident-${incident.id}`,
+      title: incident.type,
+      subtitle: `${incidentStatusLabel(incident.status)} · ${incident.location}`,
+      latitude: incident.latitude,
+      longitude: incident.longitude,
+      kind: 'incident' as const,
+    })),
+  ], [validCenters, validIncidents]);
 
   useEffect(() => {
     let active = true;
@@ -85,7 +103,7 @@ export default function LeafletMap({ centers = [], onSelectCenter, navigationTar
   if (isOnline === null) return <MapMessage>Checking map connectivity...</MapMessage>;
   if (!isOnline) return (
     <OfflineMapCanvas
-      points={toOfflinePoints(centers)}
+      points={toOfflinePoints(centers, validIncidents)}
       onSelect={onSelectCenter}
       hazardVisibility={hazardAreas.visibility}
       onToggleFlood={hazardAreas.toggleFlood}
@@ -145,6 +163,17 @@ export default function LeafletMap({ centers = [], onSelectCenter, navigationTar
             onPress={() => onSelectCenter?.(center.id)}
           />
         ))}
+        {validIncidents.map((incident) => (
+          <Marker
+            key={`incident-${incident.id}`}
+            coordinate={{ latitude: incident.latitude, longitude: incident.longitude }}
+            title={incident.type}
+            description={incidentStatusLabel(incident.status)}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
+            <IncidentMapMarker color={incidentStatusColor(incident.status)} />
+          </Marker>
+        ))}
       </MapView>
 
       <MapSearchBox
@@ -156,8 +185,8 @@ export default function LeafletMap({ centers = [], onSelectCenter, navigationTar
           if (suggestion.kind === 'center') onSelectCenter?.(suggestion.id.replace(/^center-/, ''));
         }}
         onNavigate={(suggestion) => onNavigationTargetChange?.({ title: suggestion.title, latitude: suggestion.latitude, longitude: suggestion.longitude })}
-        placeholder="Search evacuation centers or places"
-        accessibilityLabel="Search evacuation centers or places"
+        placeholder="Search your incidents, centers, or places"
+        accessibilityLabel="Search your incidents, centers, or places"
       />
 
       <ThemeAwareView style={styles.controls}>
@@ -188,15 +217,26 @@ const styles = StyleSheet.create({
   controlLabel: { color: Colors.primary, fontSize: 13, fontWeight: '800' },
 });
 
-function toOfflinePoints(centers: MapEvacuationCenter[]): OfflineMapPoint[] {
-  return centers.flatMap((center) => center.latitude == null || center.longitude == null
-    ? []
-    : [{
-      id: center.id,
-      title: center.name,
-      description: `${center.location || 'Evacuation center'} · ${center.status}`,
-      latitude: center.latitude,
-      longitude: center.longitude,
-      color: center.status === 'closed' || center.status === 'full' ? '#D83B36' : Colors.primary,
-    }]);
+function toOfflinePoints(centers: MapEvacuationCenter[], incidents: MapIncidentPoint[]): OfflineMapPoint[] {
+  return [
+    ...centers.flatMap((center) => center.latitude == null || center.longitude == null
+      ? []
+      : [{
+        id: center.id,
+        title: center.name,
+        description: `${center.location || 'Evacuation center'} · ${center.status}`,
+        latitude: center.latitude,
+        longitude: center.longitude,
+        color: center.status === 'closed' || center.status === 'full' ? '#D83B36' : Colors.primary,
+      }]),
+    ...incidents.map((incident) => ({
+      id: `incident-${incident.id}`,
+      title: incident.type,
+      description: `${incidentStatusLabel(incident.status)} · ${incident.location}`,
+      latitude: incident.latitude,
+      longitude: incident.longitude,
+      color: incidentStatusColor(incident.status),
+      glow: true,
+    })),
+  ];
 }

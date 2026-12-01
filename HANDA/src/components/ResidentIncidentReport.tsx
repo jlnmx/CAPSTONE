@@ -1,5 +1,5 @@
 import { ThemeAwareView, ThemeAwareSafeAreaView, ThemeAwareScrollView, ThemeAwarePressable, ThemeAwareTextInput } from '@components/ThemeAware';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Colors } from '@constants/colors';
 import { ActivityIndicator, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import type { ViewStyle } from 'react-native';
@@ -19,10 +19,8 @@ import { prepareIncidentPhoto } from '@services/incidentPhoto';
 import { syncPendingLocalData } from '@services/syncService';
 import AppBackArrow from '@components/AppBackArrow';
 import { PhotoViewer } from '@components/PhotoGallery';
-import { BINAN_BARANGAYS, BINAN_CITY, findBinanBarangay, isBinanCity } from '@utils/currentAddress';
 
 const GREEN = '#D45B92';
-const OUTSIDE_BINAN_LABEL = 'Outside Biñan / barangay unknown';
 const INCIDENT_TYPES = ['Fire', 'Flooding', 'Earthquake', 'Landslide', 'Typhoon', 'Severe storm', 'Strong winds', 'Road accident', 'Road obstruction', 'Building collapse', 'Power outage', 'Gas leak', 'Water emergency', 'Medical emergency', 'Missing person', 'Crime or security threat', 'Hazardous spill', 'Other emergency'];
 type Photo = { uri: string; name: string };
 
@@ -32,13 +30,10 @@ export default function ResidentIncidentReport() {
   const [incidentType, setIncidentType] = useState('');
   const [description, setDescription] = useState('');
   const [coordinate, setCoordinate] = useState<LocationCoordinate | undefined>();
-  const [locationCity, setLocationCity] = useState('');
-  const [hasReverseGeocodedCity, setHasReverseGeocodedCity] = useState(false);
-  const [barangay, setBarangay] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [picker, setPicker] = useState<'type' | 'barangay' | null>(null);
+  const [picker, setPicker] = useState<'type' | null>(null);
   const [isConfirmationVisible, setIsConfirmationVisible] = useState(false);
   const [isSuccessVisible, setIsSuccessVisible] = useState(false);
   const [successTitle, setSuccessTitle] = useState('Incident reported successfully');
@@ -46,50 +41,52 @@ export default function ResidentIncidentReport() {
   const [isGettingLocation, setIsGettingLocation] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const isOutsideBinan = Boolean((locationCity && !isBinanCity(locationCity)) || barangay === OUTSIDE_BINAN_LABEL);
+  const locationRequestId = useRef(0);
 
   const loadLocation = async () => {
+    const requestId = ++locationRequestId.current;
     setIsGettingLocation(true);
     setError('');
     setCoordinate(undefined);
-    setLocationCity('');
-    setHasReverseGeocodedCity(false);
-    setBarangay('');
     setLocationLabel('');
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== 'granted') throw new Error('Location permission is required to place your report on the map.');
       const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      if (requestId !== locationRequestId.current) return;
       const nextCoordinate = { latitude: current.coords.latitude, longitude: current.coords.longitude };
       setCoordinate(nextCoordinate);
+      const coordinates = `${nextCoordinate.latitude.toFixed(6)}, ${nextCoordinate.longitude.toFixed(6)}`;
+      setLocationLabel(`GPS coordinates · ${coordinates}`);
+      setIsGettingLocation(false);
       try {
         const address = await Location.reverseGeocodeAsync(nextCoordinate);
+        if (requestId !== locationRequestId.current) return;
         const place = address[0];
         const streetAddress = [place?.streetNumber, place?.street].filter(Boolean).join(' ');
         const city = place?.city?.trim() || '';
-        setLocationCity(city);
-        setHasReverseGeocodedCity(Boolean(city));
-        setBarangay(city && !isBinanCity(city)
-          ? OUTSIDE_BINAN_LABEL
-          : findBinanBarangay(place?.district) ?? '');
-        const areaParts = [streetAddress, city || 'City unavailable']
+        const areaParts = [streetAddress, city]
           .filter((part): part is string => !!part);
-        const coordinates = `${nextCoordinate.latitude.toFixed(6)}, ${nextCoordinate.longitude.toFixed(6)}`;
-        setLocationLabel(`${[...new Set(areaParts)].join(', ')} · ${coordinates}`);
-      } catch {
-        setLocationCity('');
-        setHasReverseGeocodedCity(false);
-        setBarangay('');
-        setLocationLabel(`City unavailable · ${nextCoordinate.latitude.toFixed(6)}, ${nextCoordinate.longitude.toFixed(6)}`);
+        if (areaParts.length) setLocationLabel(`${[...new Set(areaParts)].join(', ')} · GPS ${coordinates}`);
+      } catch (geocodeError) {
+        if (requestId === locationRequestId.current) {
+          setLocationLabel(`Address lookup unavailable · GPS coordinates ${coordinates}`);
+          console.warn('Incident GPS location is available, but its address could not be resolved.', geocodeError);
+        }
       }
     } catch (locationError) {
-      setError(locationError instanceof Error ? locationError.message : 'Unable to get your current location.');
+      if (requestId === locationRequestId.current) {
+        setError(locationError instanceof Error ? locationError.message : 'Unable to get your current location.');
+      }
     } finally {
-      setIsGettingLocation(false);
+      if (requestId === locationRequestId.current) setIsGettingLocation(false);
     }
   };
 
-  useEffect(() => { void loadLocation(); }, []);
+  useEffect(() => {
+    void loadLocation();
+    return () => { locationRequestId.current += 1; };
+  }, []);
 
   useEffect(() => {
     if (!isSuccessVisible) return undefined;
@@ -129,34 +126,8 @@ export default function ResidentIncidentReport() {
     }
   };
 
-  const updateManualCity = (value: string) => {
-    const city = value.trimStart();
-    setError('');
-    setLocationCity(city);
-    if (coordinate) {
-      setLocationLabel(`${city.trim() || 'City unavailable'} · ${coordinate.latitude.toFixed(6)}, ${coordinate.longitude.toFixed(6)}`);
-    }
-    if (isBinanCity(city)) setBarangay('');
-    else if (city) setBarangay(OUTSIDE_BINAN_LABEL);
-  };
-
   const choosePickerOption = (option: string) => {
-    if (picker === 'type') {
-      setIncidentType(option);
-    } else if (option === OUTSIDE_BINAN_LABEL) {
-      setBarangay(option);
-      setLocationCity('');
-      setHasReverseGeocodedCity(false);
-      if (coordinate) {
-        setLocationLabel(`City unavailable · ${coordinate.latitude.toFixed(6)}, ${coordinate.longitude.toFixed(6)}`);
-      }
-    } else {
-      setBarangay(option);
-      if (!locationCity && coordinate) {
-        setLocationCity(BINAN_CITY);
-        setLocationLabel(`${BINAN_CITY} · ${coordinate.latitude.toFixed(6)}, ${coordinate.longitude.toFixed(6)}`);
-      }
-    }
+    setIncidentType(option);
     setError('');
     setPicker(null);
   };
@@ -164,14 +135,6 @@ export default function ResidentIncidentReport() {
   const requestSubmit = () => {
     if (!incidentType || !description.trim() || !coordinate) {
       setError('Choose an incident type, describe what happened, and allow location access.');
-      return;
-    }
-    if (!isOutsideBinan && !barangay) {
-      setError('Select the incident barangay or choose the outside-Biñan option before submitting.');
-      return;
-    }
-    if (isOutsideBinan && !locationCity.trim()) {
-      setError('Enter the city or municipality where the incident occurred.');
       return;
     }
     if (!user?.id) {
@@ -187,14 +150,6 @@ export default function ResidentIncidentReport() {
       setError('Choose an incident type, describe what happened, and allow location access.');
       return;
     }
-    if (!isOutsideBinan && !barangay) {
-      setError('Select the incident barangay or choose the outside-Biñan option before submitting.');
-      return;
-    }
-    if (isOutsideBinan && !locationCity.trim()) {
-      setError('Enter the city or municipality where the incident occurred.');
-      return;
-    }
     const ownerUserId = user?.id;
     if (!ownerUserId) {
       setError('Sign in before saving an incident report.');
@@ -204,8 +159,7 @@ export default function ResidentIncidentReport() {
     setError('');
     const id = `incident-${Date.now()}`;
     const createdAt = new Date().toISOString();
-    const locationDetails = locationLabel || `City unavailable · ${coordinate.latitude.toFixed(6)}, ${coordinate.longitude.toFixed(6)}`;
-    const location = isOutsideBinan ? locationDetails : `Brgy. ${barangay}, ${locationDetails}`;
+    const location = locationLabel || `GPS coordinates · ${coordinate.latitude.toFixed(6)}, ${coordinate.longitude.toFixed(6)}`;
     const payload = { id, type: incidentType, description: description.trim(), location, latitude: coordinate.latitude, longitude: coordinate.longitude, photoUris: photos.map((photo) => photo.uri), createdAt };
     const abortController = new AbortController();
     const requestTimeout = setTimeout(() => abortController.abort(), 30000);
@@ -257,8 +211,6 @@ export default function ResidentIncidentReport() {
       setIsSubmitting(false);
     }
   };
-
-  const pickerOptions = picker === 'barangay' ? [...BINAN_BARANGAYS, OUTSIDE_BINAN_LABEL] : INCIDENT_TYPES;
 
   return (
     <ThemeAwareSafeAreaView style={styles.container}>
@@ -317,39 +269,7 @@ export default function ResidentIncidentReport() {
                 <Text style={styles.locationText}>{isGettingLocation ? 'Getting your current location...' : locationLabel || 'Location unavailable'}</Text>
                 {!isGettingLocation && coordinate ? <MaterialCommunityIcons name="check-circle" size={17} color={GREEN} /> : null}
               </ThemeAwareView>
-              {isOutsideBinan && !hasReverseGeocodedCity && (
-                <>
-                  <FieldLabel label="City or municipality" required />
-                  <ThemeAwareTextInput
-                    style={styles.cityInput}
-                    value={locationCity}
-                    onChangeText={updateManualCity}
-                    placeholder="Enter the city or municipality"
-                    placeholderTextColor={Colors.textMuted}
-                    accessibilityLabel="Incident city or municipality"
-                  />
-                </>
-              )}
-              {!isOutsideBinan && (
-                <>
-                  <AnimatedPressable
-                    style={[styles.select, styles.barangaySelect]}
-                    onPress={() => setPicker('barangay')}
-                    disabled={!coordinate || isGettingLocation}
-                    accessibilityRole="button"
-                    accessibilityLabel={barangay ? `Incident barangay: ${barangay}. Change barangay` : 'Select incident barangay'}
-                  >
-                    <ThemeAwareView style={styles.selectCopy}>
-                      <MaterialCommunityIcons name="map-marker-radius-outline" size={18} color={GREEN} />
-                      <Text style={barangay ? styles.selectValue : styles.selectPlaceholder}>
-                        {barangay ? `Brgy. ${barangay}` : 'Select the incident barangay'}
-                      </Text>
-                    </ThemeAwareView>
-                    <MaterialCommunityIcons name="chevron-down" size={21} color="#5B735F" />
-                  </AnimatedPressable>
-                  <Text style={styles.barangayHint}>Confirm the detected barangay or select it if it could not be identified.</Text>
-                </>
-              )}
+              <Text style={styles.locationHint}>The incident pin uses your GPS coordinates. Address lookup is optional, and your report can be saved offline.</Text>
             </ThemeAwareView>
           </Reveal>
 
@@ -401,21 +321,21 @@ export default function ResidentIncidentReport() {
         <ThemeAwarePressable style={styles.modalBackdrop} onPress={() => setPicker(null)}>
           <ThemeAwarePressable style={styles.optionsCard} onPress={(event) => event.stopPropagation()}>
             <ThemeAwareView style={styles.optionsHeading}>
-              <ThemeAwareView style={styles.optionsIcon}><MaterialCommunityIcons name={picker === 'barangay' ? 'map-marker-radius-outline' : 'alert-circle-outline'} size={22} color={GREEN} /></ThemeAwareView>
+              <ThemeAwareView style={styles.optionsIcon}><MaterialCommunityIcons name="alert-circle-outline" size={22} color={GREEN} /></ThemeAwareView>
               <ThemeAwareView style={styles.optionsTitleCopy}>
-                <Text style={styles.optionsTitle}>{picker === 'barangay' ? 'Choose incident barangay' : 'Choose incident type'}</Text>
-                <Text style={styles.optionsSubtitle}>{picker === 'barangay' ? 'Confirm where the incident occurred.' : 'Select the closest match.'}</Text>
+                <Text style={styles.optionsTitle}>Choose incident type</Text>
+                <Text style={styles.optionsSubtitle}>Select the closest match.</Text>
               </ThemeAwareView>
               <AnimatedPressable onPress={() => setPicker(null)} style={styles.optionsClose} accessibilityRole="button" accessibilityLabel="Close selection">
                 <MaterialCommunityIcons name="close" size={19} color={Colors.textMuted} />
               </AnimatedPressable>
             </ThemeAwareView>
             <ThemeAwareScrollView style={styles.optionsScroll} showsVerticalScrollIndicator={false}>
-              {pickerOptions.map((option) => {
-                const selected = picker === 'type' ? incidentType === option : barangay === option;
+              {INCIDENT_TYPES.map((option) => {
+                const selected = incidentType === option;
                 return (
                   <AnimatedPressable key={option} style={[styles.option, selected && styles.optionSelected]} onPress={() => choosePickerOption(option)}>
-                    <ThemeAwareView style={styles.optionIcon}><MaterialCommunityIcons name={picker === 'type' ? incidentTypeIcon(option) : 'map-marker-outline'} size={18} color={selected ? GREEN : Colors.textMuted} /></ThemeAwareView>
+                    <ThemeAwareView style={styles.optionIcon}><MaterialCommunityIcons name={incidentTypeIcon(option)} size={18} color={selected ? GREEN : Colors.textMuted} /></ThemeAwareView>
                     <Text style={[styles.optionText, selected && styles.optionTextSelected]}>{option}</Text>
                     {selected ? <MaterialCommunityIcons name="check-circle" size={19} color={GREEN} /> : <MaterialCommunityIcons name="chevron-right" size={19} color="#AAB6AC" />}
                   </AnimatedPressable>
@@ -507,9 +427,7 @@ const styles = StyleSheet.create({
   mapFrame: { height: 240, overflow: 'hidden', borderWidth: 1, borderColor: Colors.border, borderRadius: 17, backgroundColor: Colors.surfaceMuted },
   locationReadout: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 9, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 13, backgroundColor: '#F1F8F1' },
   locationText: { flex: 1, color: Colors.text, fontFamily: kitFonts.medium, fontSize: 11, lineHeight: 16 },
-  cityInput: { minHeight: 48, paddingHorizontal: 13, borderWidth: 1, borderColor: '#D6E3D6', borderRadius: 14, backgroundColor: '#FBFDFC', color: Colors.text, fontFamily: kitFonts.medium, fontSize: 13 },
-  barangaySelect: { marginTop: 8 },
-  barangayHint: { color: Colors.textMuted, fontFamily: kitFonts.medium, fontSize: 10, lineHeight: 14, marginTop: 6 },
+  locationHint: { color: Colors.textMuted, fontFamily: kitFonts.medium, fontSize: 10, lineHeight: 15, marginTop: 8, paddingHorizontal: 2 },
   photoHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 13 },
   photoCountBadge: { minWidth: 43, alignItems: 'center', paddingHorizontal: 9, paddingVertical: 6, borderRadius: 999, backgroundColor: '#EEF5EE' },
   photoCount: { color: GREEN, fontFamily: kitFonts.bold, fontSize: 11 },

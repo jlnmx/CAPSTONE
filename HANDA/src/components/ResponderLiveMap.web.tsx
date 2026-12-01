@@ -139,7 +139,7 @@ export default function ResponderLiveMap() {
         map,
         position: { lat: incident.latitude, lng: incident.longitude },
         title: incident.type,
-        icon: { path: google.maps.SymbolPath.CIRCLE, scale: incident.status === 'reported' ? 10 : 8, fillColor: incidentStatusColor(incident.status), fillOpacity: 1, strokeColor: '#FFFFFF', strokeWeight: 2 },
+        icon: { path: google.maps.SymbolPath.CIRCLE, scale: incident.status === 'reported' ? 9 : 8, fillColor: incidentStatusColor(incident.status), fillOpacity: 1, strokeColor: incidentStatusColor(incident.status), strokeOpacity: 0.45, strokeWeight: 7 },
       });
       const content = document.createElement('div');
       const title = document.createElement('strong');
@@ -314,6 +314,7 @@ function toOfflinePoints(data: ResponderDataSnapshot): OfflineMapPoint[] {
         latitude: incident.latitude,
         longitude: incident.longitude,
         color: incidentStatusColor(incident.status),
+        glow: true,
       }]),
   ];
 }

@@ -18,8 +18,10 @@ import { Colors, BorderRadius, Shadows, Spacing } from '@constants/colors';
 import { AppFontFamily } from '@constants/typography';
 import { ThemeProvider } from '@hooks/useTheme';
 import { HandaLogoBadge } from '@components/HandaLogo';
+import RescueMascot from '@components/RescueMascot';
 import PushNotificationManager from '@components/PushNotificationManager';
 import { useTheme } from '@hooks/useTheme';
+import { LinearGradient } from 'expo-linear-gradient';
 
 const bodyTextStyle = { fontFamily: AppFontFamily };
 
@@ -94,19 +96,24 @@ function NavigationLoadingOverlay() {
     firstPath.current = pathname;
     setVisible(true);
 
-    const timer = setTimeout(() => setVisible(false), 420);
+    const timer = setTimeout(() => setVisible(false), 650);
     return () => clearTimeout(timer);
   }, [pathname]);
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent>
       <View style={styles.overlay}>
-        <View style={styles.loadingCard}>
-          <HandaLogoBadge size={64} style={styles.loadingLogo} />
-          <ActivityIndicator size="small" color={Colors.secondary} />
-          <Text style={[bodyTextStyle, styles.loadingTitle]}>HANDA</Text>
-          <Text style={styles.loadingMessage}>Updating response view</Text>
-        </View>
+        <LinearGradient colors={['#FFFFFF', '#F6F9FC']} style={styles.loadingCard}>
+          <View style={styles.mascotStage}>
+            <RescueMascot size={86} animated />
+          </View>
+          <Text style={styles.loadingTitle}>Kaya is on it</Text>
+          <Text style={styles.loadingMessage}>Getting your next screen ready</Text>
+          <View style={styles.loadingStatus}>
+            <ActivityIndicator size="small" color={Colors.primary} />
+            <Text style={[bodyTextStyle, styles.loadingStatusText]}>Just a moment…</Text>
+          </View>
+        </LinearGradient>
       </View>
     </Modal>
   );
@@ -118,6 +125,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   fontLoading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface },
+  loadingLogo: { marginBottom: Spacing.md },
   desktopRoot: {
     maxWidth: 1440,
     alignSelf: 'center',
@@ -126,31 +134,56 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(11, 58, 99, 0.28)',
+    padding: Spacing.lg,
+    backgroundColor: 'rgba(12, 31, 51, 0.48)',
   },
   loadingCard: {
-    width: 190,
+    width: '100%',
+    maxWidth: 310,
     alignItems: 'center',
-    paddingVertical: Spacing.xl,
-    paddingHorizontal: Spacing.lg,
-    borderRadius: BorderRadius.lg,
+    paddingVertical: 26,
+    paddingHorizontal: 24,
+    borderWidth: 1,
+    borderColor: '#E8EDF2',
+    borderRadius: 28,
     backgroundColor: Colors.surface,
     ...Shadows.lg,
   },
-  loadingLogo: {
-    marginBottom: Spacing.md,
+  mascotStage: {
+    width: 126,
+    height: 126,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 42,
+    backgroundColor: '#FFF1F6',
+    borderWidth: 1,
+    borderColor: '#F6DCE8',
   },
   loadingTitle: {
-    marginTop: Spacing.md,
+    marginTop: Spacing.lg,
     color: Colors.primary,
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 1.5,
+    fontFamily: 'Sora_700Bold',
+    fontSize: 19,
   },
   loadingMessage: {
-    marginTop: Spacing.xs,
+    marginTop: 5,
+    color: Colors.textMuted,
+    fontFamily: 'InstrumentSans_500Medium',
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  loadingStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    marginTop: Spacing.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: BorderRadius.full,
+    backgroundColor: '#F1F5F9',
+  },
+  loadingStatusText: {
     color: Colors.textMuted,
     fontSize: 11,
-    fontWeight: '500',
   },
 });

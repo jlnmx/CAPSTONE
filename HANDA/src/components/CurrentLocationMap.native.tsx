@@ -6,7 +6,9 @@ import * as Location from 'expo-location';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ThemedText as Text } from '@components/ThemedText';
 import { Colors } from '@constants/colors';
+import { incidentStatusColor } from '@constants/incidentStatus';
 import { CurrentLocationMapProps } from './CurrentLocationMap';
+import IncidentMapMarker from './IncidentMapMarker';
 import useMapConnectivity from '@services/map/useMapConnectivity';
 import OfflineMapCanvas from './OfflineMapCanvas';
 
@@ -34,10 +36,11 @@ export default function CurrentLocationMap({ coordinate }: CurrentLocationMapPro
   if (isOnline === null) return <MapMessage>Checking map connectivity...</MapMessage>;
   if (!isOnline) return <OfflineMapCanvas points={coordinate ? [{
     id: 'current-location',
-    title: 'Your location',
+    title: 'Reported incident',
     latitude: coordinate.latitude,
     longitude: coordinate.longitude,
-    color: Colors.primary,
+    color: incidentStatusColor('reported'),
+    glow: true,
   }] : []} />;
   if (!MAPS_API_KEY) return <MapMessage>Google Maps is not configured. Add EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY to the app build environment.</MapMessage>;
 
@@ -73,7 +76,11 @@ export default function CurrentLocationMap({ coordinate }: CurrentLocationMapPro
         pitchEnabled
         rotateEnabled
       >
-        {coordinate && <Marker coordinate={coordinate} title="Your current location" pinColor="#D45B92" />}
+        {coordinate && (
+          <Marker coordinate={coordinate} title="Reported incident location" anchor={{ x: 0.5, y: 0.5 }}>
+            <IncidentMapMarker color={incidentStatusColor('reported')} />
+          </Marker>
+        )}
       </MapView>
       <ThemeAwareView style={styles.controls}>
         <ThemeAwarePressable onPress={recenter} style={styles.control} accessibilityRole="button" accessibilityLabel="Recenter on current location">
