@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDownUp, ArrowLeft, Building2, Check, Clock3, LogOut, MapPin, Phone, Plus, RefreshCw, Search, Users } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowDownUp, ArrowLeft, Building2, CalendarDays, Check, Clock3, LogOut, MapPin, Phone, Plus, RefreshCw, Search, Users, X } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getCenterEvacuationRegistrations, getCenters, updateEvacuationRegistrationStatus } from '../api';
 import type { CenterRecord, EvacuationRegistrationRecord } from '../types';
@@ -31,6 +32,7 @@ export default function CenterDetailView() {
   const [updatingId, setUpdatingId] = useState('');
   const [actionError, setActionError] = useState('');
   const [addHouseholdOpen, setAddHouseholdOpen] = useState(false);
+  const [selectedRegistration, setSelectedRegistration] = useState<EvacuationRegistrationRecord | null>(null);
 
   const refresh = useCallback(async (initial = false) => {
     if (initial) setLoading(true);
@@ -163,7 +165,7 @@ export default function CenterDetailView() {
             return <tr key={registration.id}>
               <td><div className="center-household-cell">
                 <span className="center-household-avatar">{registration.resident_profile_picture ? <img src={registration.resident_profile_picture} alt="" /> : name.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
-                <span><strong>{name}</strong><small>{registration.resident_name ? `Linked account · ${registration.resident_name}` : 'Walk-in registration'} · {registration.household_size} {registration.household_size === 1 ? 'person' : 'people'}</small>
+                <span><button type="button" className="center-household-profile" onClick={() => setSelectedRegistration(registration)} aria-label={`View ${name}'s evacuee profile and household`}><strong>{name}</strong><small>{registration.resident_name ? `Linked account · ${registration.resident_name}` : 'Walk-in registration'} · {registration.household_size} {registration.household_size === 1 ? 'person' : 'people'}</small></button>
                   {registration.members.length > 0 && <small className="center-household-members">{registration.members.map((member) => `${member.name} (${member.relationship})`).join(' · ')}</small>}
                 </span>
               </div></td>
@@ -179,6 +181,43 @@ export default function CenterDetailView() {
           })}</tbody>
         </table></div>}
     </section>
+    {selectedRegistration && createPortal(<div className="modal-backdrop user-overview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedRegistration(null); }}><section className="modal-card user-overview-modal" role="dialog" aria-modal="true" aria-labelledby="center-evacuee-overview-title">
+      <div className="user-overview-heading">
+        <div className="user-overview-identity">
+          <span className="user-overview-avatar">{selectedRegistration.resident_profile_picture ? <img src={selectedRegistration.resident_profile_picture} alt="" /> : registrationName(selectedRegistration).split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
+          <div className="user-overview-title-copy"><p className="eyebrow">EVACUEE PROFILE</p><h2 id="center-evacuee-overview-title">{registrationName(selectedRegistration)}</h2><p>{selectedRegistration.resident_name ? `Linked resident account · ${selectedRegistration.resident_name}` : 'Walk-in registration'}</p><div className="user-overview-badges"><span className={`registration-status registration-status-${selectedRegistration.status}`}>{statusLabel(selectedRegistration.status)}</span><span className="user-overview-role">{selectedRegistration.household_size} {selectedRegistration.household_size === 1 ? 'person' : 'people'} in household</span></div></div>
+        </div>
+        <button className="icon-button user-overview-close" onClick={() => setSelectedRegistration(null)} aria-label="Close evacuee profile"><X size={18} /></button>
+      </div>
+      <div className="user-overview-body">
+        <section className="user-overview-section">
+          <h3><Users size={15} /> Evacuee information</h3>
+          <dl className="user-overview-grid">
+            <div><dt><Phone size={14} /> Contact number</dt><dd>{selectedRegistration.contact_number || 'Not provided'}</dd></div>
+            <div><dt>Age / sex</dt><dd>{selectedRegistration.age} · {selectedRegistration.sex || 'Not provided'}</dd></div>
+            <div className="user-overview-wide"><dt><MapPin size={14} /> Address</dt><dd>{selectedRegistration.address || 'Not provided'}</dd></div>
+          </dl>
+        </section>
+        <section className="user-overview-section">
+          <h3><Building2 size={15} /> Center registration</h3>
+          <dl className="user-overview-grid">
+            <div><dt>Center</dt><dd>{selectedRegistration.center_name || center.name}</dd></div>
+            <div><dt>Status</dt><dd>{statusLabel(selectedRegistration.status)}</dd></div>
+            <div><dt><CalendarDays size={14} /> Registered</dt><dd>{selectedRegistration.registered_at ? new Date(selectedRegistration.registered_at).toLocaleString() : 'Not provided'}</dd></div>
+            <div><dt><CalendarDays size={14} /> Checked in</dt><dd>{selectedRegistration.checked_in_at ? new Date(selectedRegistration.checked_in_at).toLocaleString() : 'Not checked in'}</dd></div>
+          </dl>
+        </section>
+        <section className="user-overview-section">
+          <div className="user-overview-section-heading"><h3><Users size={15} /> Household members</h3><span>{selectedRegistration.members.length}</span></div>
+          {selectedRegistration.members.length ? <div className="user-household-list">{selectedRegistration.members.map((member) => <article className="user-household-member" key={member.id}>
+            <div><strong>{member.name}</strong><small>{member.relationship || 'Household member'}</small></div>
+            <span>{member.age == null ? 'Age not provided' : `${member.age} years`}{member.sex ? ` · ${member.sex}` : ''}</span>
+            <span>{member.contact_number || 'Contact not provided'}</span>
+          </article>)}</div> : <p className="user-overview-empty">No additional household members were included in this registration.</p>}
+        </section>
+      </div>
+      <div className="user-overview-actions"><button className="button-secondary" onClick={() => setSelectedRegistration(null)}>Close</button></div>
+    </section></div>, document.body)}
     {addHouseholdOpen && <AddEvacueeModal initialCenterId={center.id} onClose={() => setAddHouseholdOpen(false)} onCreated={async () => { setAddHouseholdOpen(false); await refresh(); }} />}
   </div>;
 }
