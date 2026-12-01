@@ -262,6 +262,30 @@ class IncidentDispatchTests(unittest.TestCase):
 
 
 class ScenePhotoAssignmentTests(unittest.TestCase):
+    def test_incident_photo_endpoint_is_responder_and_admin_only(self):
+        route = next(route for route in main.app.routes if getattr(route, "path", "") == "/api/v1/incidents/{incident_id}/photos")
+        guard = next(dependency.call for dependency in route.dependant.dependencies if dependency.call.__name__ == "dependency")
+
+        for role in ("responder", "admin"):
+            user = CurrentUser(f"{role}-1", f"{role}@example.com", role, role, 0, is_superadmin=role == "admin")
+            self.assertIs(guard(user), user)
+
+        with self.assertRaises(HTTPException) as error:
+            guard(CurrentUser("resident-1", "resident@example.com", "Resident", "resident", 0))
+        self.assertEqual(error.exception.status_code, 403)
+
+    def test_incident_photo_endpoint_returns_images_only_when_requested(self):
+        connection = MagicMock()
+        connection.execute.side_effect = [
+            MagicMock(fetchone=MagicMock(return_value={"photo_uris": ["reported-photo"]})),
+            MagicMock(fetchall=MagicMock(return_value=[{"photo_uri": "response-photo"}])),
+        ]
+
+        result = main.get_incident_photos("incident-1", connection, MagicMock())
+
+        self.assertEqual(result, {"photoUris": ["reported-photo"], "responsePhotoUris": ["response-photo"]})
+        self.assertEqual(connection.execute.call_count, 2)
+
     def test_only_dispatched_responders_can_submit_scene_photos(self):
         connection = MagicMock()
         incident_cursor = MagicMock()

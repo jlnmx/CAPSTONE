@@ -14,7 +14,7 @@ import { useIncidentFeed } from '@hooks/useRealtime';
 import { incidentStatusColor, incidentStatusLabel } from '@constants/incidentStatus';
 import { parseOrganizations, RESPONDER_ORGANIZATIONS, ResponderOrganization } from '@constants/responderOrganizations';
 import { estimateResponseEta } from '@services/responderEta';
-import { addIncidentResponsePhoto, getIncidentReporterContacts, getIncidentResponders, getResponderData, IncidentReporterContact, IncidentResponderEntry, IncidentStatus, ResponderIncident, updateIncidentStatus } from '@services/responderData';
+import { addIncidentResponsePhoto, getIncidentPhotos, getIncidentReporterContacts, getIncidentResponders, getResponderData, IncidentPhotos, IncidentReporterContact, IncidentResponderEntry, IncidentStatus, ResponderIncident, updateIncidentStatus } from '@services/responderData';
 import { prepareIncidentPhoto } from '@services/incidentPhoto';
 import { IncidentTypeBadge, KIT_GREEN as GREEN, ProgressSteps, Reveal, StatusPill, kitFonts } from '@components/IncidentCardKit';
 
@@ -48,6 +48,9 @@ export default function ResponderIncidentQueue() {
   const [incidents, setIncidents] = useState<ResponderIncident[]>([]);
   const [reporters, setReporters] = useState<Record<string, IncidentReporterContact>>({});
   const [responders, setResponders] = useState<Record<string, IncidentResponderEntry[]>>({});
+  const [incidentPhotos, setIncidentPhotos] = useState<Record<string, IncidentPhotos>>({});
+  const [expandedPhotosIncidentId, setExpandedPhotosIncidentId] = useState<string | null>(null);
+  const [loadingPhotosIncidentId, setLoadingPhotosIncidentId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedIncident, setSelectedIncident] = useState<ResponderIncident | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<IncidentStatus>('acknowledged');
@@ -85,6 +88,26 @@ export default function ResponderIncidentQueue() {
     const refresh = setInterval(() => void load(), 15000);
     return () => clearInterval(refresh);
   }, [user?.role]);
+
+  const toggleIncidentPhotos = async (incident: ResponderIncident) => {
+    if (loadingPhotosIncidentId) return;
+    if (expandedPhotosIncidentId === incident.id) {
+      setExpandedPhotosIncidentId(null);
+      return;
+    }
+    setExpandedPhotosIncidentId(incident.id);
+
+    setLoadingPhotosIncidentId(incident.id);
+    try {
+      const photos = await getIncidentPhotos(incident.id);
+      setIncidentPhotos((current) => ({ ...current, [incident.id]: photos }));
+    } catch (error) {
+      setExpandedPhotosIncidentId(null);
+      Alert.alert('Photos unavailable', error instanceof Error ? error.message : 'Incident photos could not be loaded.');
+    } finally {
+      setLoadingPhotosIncidentId(null);
+    }
+  };
 
   const openResponseEditor = (incident: ResponderIncident, status: IncidentStatus) => {
     const saved = parseOrganizations(incident.responseOrganizations);
@@ -271,8 +294,15 @@ export default function ResponderIncidentQueue() {
         <Avatar uri={reporters[incident.id].profilePicture} name={reporters[incident.id].name} size={28} />
         <Text style={styles.contactText}>Reporter: {reporters[incident.id].name} · {reporters[incident.id].mobileNumber}</Text>
       </AnimatedPressable>}
-      {incident.photoUris.length > 0 && <><Text style={styles.photoLabel}>REPORTED PHOTOS</Text><PhotoGallery uris={incident.photoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
-      {incident.responsePhotoUris.length > 0 && <><Text style={styles.photoLabel}>RESPONDER SCENE PHOTOS</Text><PhotoGallery uris={incident.responsePhotoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
+      {(incident.photoCount + incident.responsePhotoCount) > 0 && <>
+        <AnimatedPressable style={styles.photoToggle} onPress={() => void toggleIncidentPhotos(incident)} accessibilityRole="button" accessibilityLabel={`${expandedPhotosIncidentId === incident.id ? 'Hide' : 'View'} ${incident.photoCount + incident.responsePhotoCount} incident photos`}>
+          <MaterialCommunityIcons name={expandedPhotosIncidentId === incident.id ? 'image-off-outline' : 'image-multiple-outline'} size={17} color={GREEN} />
+          <Text style={styles.photoToggleText}>{expandedPhotosIncidentId === incident.id ? 'Hide' : 'View'} incident photos ({incident.photoCount + incident.responsePhotoCount})</Text>
+        </AnimatedPressable>
+        {expandedPhotosIncidentId === incident.id && loadingPhotosIncidentId === incident.id && <Text style={styles.photoLabel}>Loading incident photos...</Text>}
+        {expandedPhotosIncidentId === incident.id && incidentPhotos[incident.id]?.photoUris.length > 0 && <><Text style={styles.photoLabel}>REPORTED PHOTOS</Text><PhotoGallery uris={incidentPhotos[incident.id].photoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
+        {expandedPhotosIncidentId === incident.id && incidentPhotos[incident.id]?.responsePhotoUris.length > 0 && <><Text style={styles.photoLabel}>RESPONDER SCENE PHOTOS</Text><PhotoGallery uris={incidentPhotos[incident.id].responsePhotoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
+      </>}
       {user?.role === 'responder' && (incident.status === 'acknowledged' || incident.status === 'in_progress') && <AnimatedPressable style={styles.photoButton} onPress={() => void takeScenePhoto(incident)} disabled={photoBusyId === incident.id} accessibilityRole="button" accessibilityLabel="Take a photo of the scene and send it to the command center">
         <MaterialCommunityIcons name="camera-outline" size={18} color={GREEN} />
         <Text style={styles.contactText}>{photoBusyId === incident.id ? 'Sending photo...' : 'Take scene photo'}</Text>
@@ -348,6 +378,8 @@ const styles = StyleSheet.create({
   description: { color: Colors.textMuted, fontFamily: kitFonts.medium, fontSize: 12, lineHeight: 18, marginTop: 10 },
   photos: { marginTop: 6 },
   photoLabel: { color: GREEN, fontFamily: kitFonts.bold, fontSize: 9, letterSpacing: 0.8, marginTop: 12 },
+  photoToggle: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 10, paddingHorizontal: 10, borderRadius: 12, borderWidth: 1, borderColor: '#F1C7D9', backgroundColor: '#FFF1F6' },
+  photoToggleText: { color: GREEN, fontFamily: kitFonts.semibold, fontSize: 11 },
   photoButton: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 40, marginTop: 10, paddingHorizontal: 14, borderWidth: 1, borderColor: '#F1C7D9', borderRadius: 20, backgroundColor: Colors.surfaceMuted },
   resolveButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 46, marginTop: 12, paddingHorizontal: 18, borderRadius: 14, backgroundColor: '#D45B92' },
   resolveButtonText: { color: '#FFFFFF', fontFamily: kitFonts.bold, fontSize: 13 },

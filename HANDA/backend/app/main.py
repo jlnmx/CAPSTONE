@@ -1317,16 +1317,13 @@ def list_incidents(connection: psycopg.Connection = Depends(get_connection), use
             (user.id,),
         ).fetchall()
 
-    # photo_uris holds the reporter's photos; response_photo_uris holds photos responders took on scene.
+    # Keep image bytes out of the frequently refreshed incident feed.
     rows = connection.execute(
         """
         SELECT incidents.id, incidents.type, incidents.description, incidents.severity, incidents.location_text AS location,
                incidents.latitude, incidents.longitude,
-               incidents.photo_uris,
-               COALESCE((
-                 SELECT jsonb_agg(photos.photo_uri ORDER BY photos.created_at)
-                 FROM incident_response_photos AS photos WHERE photos.incident_id = incidents.id
-               ), '[]'::jsonb) AS response_photo_uris,
+               jsonb_array_length(COALESCE(incidents.photo_uris, '[]'::jsonb)) AS photo_count,
+               (SELECT COUNT(*) FROM incident_response_photos AS photos WHERE photos.incident_id = incidents.id) AS response_photo_count,
                incidents.status, incidents.action_notes, incidents.response_people, incidents.response_organizations,
                incidents.response_eta_minutes, incidents.response_notes, incidents.verified_by, incidents.verified_at,
                incidents.arrived_at, incidents.arrival_latitude, incidents.arrival_longitude, incidents.resolved_at,
@@ -1357,6 +1354,28 @@ def list_incidents(connection: psycopg.Connection = Depends(get_connection), use
         for incident in incidents:
             incident["status_history"] = history_by_incident.get(incident["id"], [])
     return incidents
+
+
+@app.get("/api/v1/incidents/{incident_id}/photos")
+def get_incident_photos(
+    incident_id: str,
+    connection: psycopg.Connection = Depends(get_connection),
+    _: CurrentUser = Depends(require_roles_or_admin_categories(("BCDRRMO",), "responder")),
+):
+    incident = connection.execute(
+        "SELECT photo_uris FROM incidents WHERE id = %s",
+        (incident_id,),
+    ).fetchone()
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    response_photos = connection.execute(
+        "SELECT photo_uri FROM incident_response_photos WHERE incident_id = %s ORDER BY created_at",
+        (incident_id,),
+    ).fetchall()
+    return {
+        "photoUris": incident["photo_uris"] or [],
+        "responsePhotoUris": [photo["photo_uri"] for photo in response_photos],
+    }
 
 
 @app.get("/api/v1/resident/sos")

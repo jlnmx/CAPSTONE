@@ -59,7 +59,10 @@ class SecurityHardeningTests(unittest.TestCase):
                 main.list_incidents(connection, CurrentUser(f"{role}-1", "", "", role, 0))
                 query = connection.execute.call_args_list[0].args[0]
                 self.assertIn("incidents.description", query)
-                self.assertIn("incidents.photo_uris", query)
+                self.assertIn("AS photo_count", query)
+                self.assertIn("AS response_photo_count", query)
+                self.assertNotIn("SELECT incidents.photo_uris", query)
+                self.assertNotIn("jsonb_agg(photos.photo_uri", query)
                 self.assertIn("latitude", query)
 
     def test_admin_incident_list_includes_status_updates_with_actor_names(self):

@@ -9,8 +9,8 @@ export type ResponderIncident = {
   location: string;
   latitude?: number;
   longitude?: number;
-  photoUris: string[];
-  responsePhotoUris: string[];
+  photoCount: number;
+  responsePhotoCount: number;
   status: IncidentStatus;
   actionNotes: string;
   responsePeople: string;
@@ -85,8 +85,8 @@ function normalizeIncident(record: Record<string, any>): ResponderIncident {
     location: record.location ?? record.location_text ?? '',
     latitude: record.latitude,
     longitude: record.longitude,
-    photoUris: record.photoUris ?? record.photo_uris ?? [],
-    responsePhotoUris: record.responsePhotoUris ?? record.response_photo_uris ?? [],
+    photoCount: typeof record.photo_count === 'number' ? record.photo_count : Array.isArray(record.photo_uris) ? record.photo_uris.length : 0,
+    responsePhotoCount: typeof record.response_photo_count === 'number' ? record.response_photo_count : Array.isArray(record.response_photo_uris) ? record.response_photo_uris.length : 0,
     status: record.status ?? 'reported',
     actionNotes: record.actionNotes ?? record.action_notes ?? '',
     responsePeople: record.responsePeople ?? record.response_people ?? '',
@@ -162,6 +162,24 @@ export async function getIncidentResponders(): Promise<Record<string, IncidentRe
     (grouped[record.incident_id] ??= []).push({ id: record.responder_id, name: record.name, organization: record.responder_organization ?? '', status: record.status, at: record.created_at });
   }
   return grouped;
+}
+
+export type IncidentPhotos = { photoUris: string[]; responsePhotoUris: string[] };
+
+export async function getIncidentPhotos(incidentId: string): Promise<IncidentPhotos> {
+  const response = await authenticatedFetch(`/api/v1/incidents/${encodeURIComponent(incidentId)}/photos`);
+  if (!response.ok) throw new Error(`Incident photos could not be loaded (${response.status}).`);
+  const result = await response.json() as { photoUris?: unknown; responsePhotoUris?: unknown };
+  const parseUris = (value: unknown, field: string): string[] => {
+    if (!Array.isArray(value) || !value.every((uri) => typeof uri === 'string')) {
+      throw new Error(`The incident photo service returned invalid ${field}.`);
+    }
+    return value;
+  };
+  return {
+    photoUris: parseUris(result.photoUris, 'reported photos'),
+    responsePhotoUris: parseUris(result.responsePhotoUris, 'responder photos'),
+  };
 }
 
 export async function getResponderData(): Promise<ResponderDataSnapshot> {
