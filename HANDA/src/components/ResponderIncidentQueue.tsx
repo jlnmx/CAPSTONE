@@ -48,7 +48,8 @@ export default function ResponderIncidentQueue() {
   const [incidents, setIncidents] = useState<ResponderIncident[]>([]);
   const [reporters, setReporters] = useState<Record<string, IncidentReporterContact>>({});
   const [responders, setResponders] = useState<Record<string, IncidentResponderEntry[]>>({});
-  const [incidentPhotos, setIncidentPhotos] = useState<Record<string, IncidentPhotos>>({});
+  const [incidentPhotos, setIncidentPhotos] = useState<IncidentPhotos | null>(null);
+  const [photosIncidentId, setPhotosIncidentId] = useState<string | null>(null);
   const [expandedPhotosIncidentId, setExpandedPhotosIncidentId] = useState<string | null>(null);
   const [loadingPhotosIncidentId, setLoadingPhotosIncidentId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -66,8 +67,11 @@ export default function ResponderIncidentQueue() {
   const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
   const etaRequest = useRef(0);
   const etaEdited = useRef(false);
+  const isLoadingRef = useRef(false);
 
   const load = async () => {
+    if (isLoadingRef.current) return;
+    isLoadingRef.current = true;
     try {
       const [snapshot, contacts, crew] = await Promise.all([getResponderData(), user?.role === 'responder' ? getIncidentReporterContacts().catch(() => null) : Promise.resolve(null), getIncidentResponders()]);
       setIncidents(snapshot.incidents.filter((incident) => ACTIVE_STATUSES.includes(incident.status)));
@@ -77,6 +81,7 @@ export default function ResponderIncidentQueue() {
     } catch {
       Alert.alert('Live data unavailable', 'Incident reports could not be loaded right now. Check your connection and try again.');
     } finally {
+      isLoadingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -93,14 +98,19 @@ export default function ResponderIncidentQueue() {
     if (loadingPhotosIncidentId) return;
     if (expandedPhotosIncidentId === incident.id) {
       setExpandedPhotosIncidentId(null);
+      setPhotosIncidentId(null);
+      setIncidentPhotos(null);
       return;
     }
     setExpandedPhotosIncidentId(incident.id);
+    setPhotosIncidentId(null);
+    setIncidentPhotos(null);
 
     setLoadingPhotosIncidentId(incident.id);
     try {
       const photos = await getIncidentPhotos(incident.id);
-      setIncidentPhotos((current) => ({ ...current, [incident.id]: photos }));
+      setPhotosIncidentId(incident.id);
+      setIncidentPhotos(photos);
     } catch (error) {
       setExpandedPhotosIncidentId(null);
       Alert.alert('Photos unavailable', error instanceof Error ? error.message : 'Incident photos could not be loaded.');
@@ -300,8 +310,8 @@ export default function ResponderIncidentQueue() {
           <Text style={styles.photoToggleText}>{expandedPhotosIncidentId === incident.id ? 'Hide' : 'View'} incident photos ({incident.photoCount + incident.responsePhotoCount})</Text>
         </AnimatedPressable>
         {expandedPhotosIncidentId === incident.id && loadingPhotosIncidentId === incident.id && <Text style={styles.photoLabel}>Loading incident photos...</Text>}
-        {expandedPhotosIncidentId === incident.id && incidentPhotos[incident.id]?.photoUris.length > 0 && <><Text style={styles.photoLabel}>REPORTED PHOTOS</Text><PhotoGallery uris={incidentPhotos[incident.id].photoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
-        {expandedPhotosIncidentId === incident.id && incidentPhotos[incident.id]?.responsePhotoUris.length > 0 && <><Text style={styles.photoLabel}>RESPONDER SCENE PHOTOS</Text><PhotoGallery uris={incidentPhotos[incident.id].responsePhotoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
+        {expandedPhotosIncidentId === incident.id && photosIncidentId === incident.id && incidentPhotos && incidentPhotos.photoUris.length > 0 && <><Text style={styles.photoLabel}>REPORTED PHOTOS</Text><PhotoGallery uris={incidentPhotos.photoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
+        {expandedPhotosIncidentId === incident.id && photosIncidentId === incident.id && incidentPhotos && incidentPhotos.responsePhotoUris.length > 0 && <><Text style={styles.photoLabel}>RESPONDER SCENE PHOTOS</Text><PhotoGallery uris={incidentPhotos.responsePhotoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
       </>}
       {user?.role === 'responder' && (incident.status === 'acknowledged' || incident.status === 'in_progress') && <AnimatedPressable style={styles.photoButton} onPress={() => void takeScenePhoto(incident)} disabled={photoBusyId === incident.id} accessibilityRole="button" accessibilityLabel="Take a photo of the scene and send it to the command center">
         <MaterialCommunityIcons name="camera-outline" size={18} color={GREEN} />
