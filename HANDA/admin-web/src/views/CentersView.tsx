@@ -219,9 +219,9 @@ export default function CentersView() {
     {formOpen && <Modal title={editingCenter ? 'Edit evacuation center' : 'Add evacuation center'} eyebrow="FIELD RESOURCES" onClose={() => setFormOpen(false)}><form className="form-grid" onSubmit={(event) => void submitCenter(event)}>
       <Field label="Center name" value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder="Barangay covered court" required />
       <Field label="Complete address / location" value={form.location} onChange={(location) => setForm({ ...form, location })} placeholder="Street, barangay, city" required />
-      <Field label="Maximum capacity" value={form.capacity} onChange={(capacity) => setForm({ ...form, capacity })} placeholder="0" type="number" required />
-      <Field label="Map latitude" value={form.latitude} onChange={(latitude) => setForm({ ...form, latitude })} placeholder="14.3036" type="number" />
-      <Field label="Map longitude" value={form.longitude} onChange={(longitude) => setForm({ ...form, longitude })} placeholder="121.0781" type="number" />
+      <Field label="Maximum capacity" value={form.capacity} onChange={(capacity) => setForm({ ...form, capacity })} placeholder="0" type="number" min={1} step="1" required />
+      <Field label="Map latitude" value={form.latitude} onChange={(latitude) => setForm({ ...form, latitude })} placeholder="14.3036" type="number" step="any" />
+      <Field label="Map longitude" value={form.longitude} onChange={(longitude) => setForm({ ...form, longitude })} placeholder="121.0781" type="number" step="any" />
       <Field label="Center coordinator" value={form.coordinatorName} onChange={(coordinatorName) => setForm({ ...form, coordinatorName })} placeholder="Full name" />
       <Field label="Contact number" value={form.contactNumber} onChange={(contactNumber) => setForm({ ...form, contactNumber })} placeholder="09XXXXXXXXX" />
       {editingCenter && <label className="form-field"><span>Operating status</span><select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as CenterRecord['status'] })}>{(['available', 'limited', 'full', 'closed'] as const).map((status) => <option key={status} value={status}>{status}</option>)}</select></label>}
@@ -232,8 +232,8 @@ export default function CentersView() {
   </div>;
 }
 
-function Field({ label, value, onChange, placeholder, type = 'text', required = false, wide = false }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string; required?: boolean; wide?: boolean }) {
-  return <label className={`form-field ${wide ? 'form-field-wide' : ''}`}><span>{label}{required && <i> *</i>}</span><input type={type} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} required={required} min={type === 'number' ? 1 : undefined} /></label>;
+function Field({ label, value, onChange, placeholder, type = 'text', required = false, wide = false, min, step }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string; required?: boolean; wide?: boolean; min?: number; step?: string }) {
+  return <label className={`form-field ${wide ? 'form-field-wide' : ''}`}><span>{label}{required && <i> *</i>}</span><input type={type} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} required={required} min={min} step={step} /></label>;
 }
 
 function Modal({ title, eyebrow, onClose, children }: { title: string; eyebrow: string; onClose: () => void; children: React.ReactNode }) {
