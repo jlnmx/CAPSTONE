@@ -231,7 +231,7 @@ export default function ResponderLayout() {
 }
 
 export function ErrorBoundary(props: ErrorBoundaryProps) {
-  return <RouteErrorFallback {...props} />;
+  return <RouteErrorFallback {...props} redirectTo="/(responder)/incidents" />;
 }
 
 const styles = StyleSheet.create({

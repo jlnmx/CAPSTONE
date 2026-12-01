@@ -167,7 +167,7 @@ export default function ResidentLayout() {
 }
 
 export function ErrorBoundary(props: ErrorBoundaryProps) {
-  return <RouteErrorFallback {...props} />;
+  return <RouteErrorFallback {...props} redirectTo="/(resident)/incidents" />;
 }
 
 const styles = StyleSheet.create({

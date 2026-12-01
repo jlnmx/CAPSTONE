@@ -56,13 +56,17 @@ class SecurityHardeningTests(unittest.TestCase):
             with self.subTest(role=role):
                 connection = MagicMock()
                 connection.execute.return_value.fetchall.return_value = []
-                main.list_incidents(connection, CurrentUser(f"{role}-1", "", "", role, 0))
+                user = CurrentUser(f"{role}-1", "", "", role, 0, is_superadmin=role == "admin")
+                main.list_incidents(connection, user)
                 query = connection.execute.call_args_list[0].args[0]
                 self.assertIn("incidents.description", query)
                 self.assertIn("AS photo_count", query)
                 self.assertIn("AS response_photo_count", query)
                 self.assertNotIn("SELECT incidents.photo_uris", query)
                 self.assertNotIn("jsonb_agg(photos.photo_uri", query)
+                self.assertIn("incident_responder_assignments", query)
+                self.assertIn("assignments.status = 'dispatched'", query)
+                self.assertEqual(connection.execute.call_args_list[0].args[1], (role, user.id))
                 self.assertIn("latitude", query)
 
     def test_admin_incident_list_includes_status_updates_with_actor_names(self):

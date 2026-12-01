@@ -77,6 +77,14 @@ async function fetchRecords<T>(path: string): Promise<T[]> {
   return (await fetchJsonWithCache<T[]>(path)).data;
 }
 
+async function fetchLiveRecords<T>(path: string): Promise<T[]> {
+  const response = await authenticatedFetch(path);
+  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+  const records = await response.json() as unknown;
+  if (!Array.isArray(records)) throw new Error('The service returned an invalid list.');
+  return records as T[];
+}
+
 function normalizeIncident(record: Record<string, any>): ResponderIncident {
   return {
     id: record.id,
@@ -148,7 +156,7 @@ export type IncidentReporterContact = { name: string; mobileNumber: string; prof
 
 // Responder/admin-only; the public incident list never includes contact details.
 export async function getIncidentReporterContacts(): Promise<Record<string, IncidentReporterContact>> {
-  const records = await fetchRecords<{ incident_id: string; name: string; mobile_number: string; profile_picture?: string | null }>('/api/v1/incidents/reporters');
+  const records = await fetchLiveRecords<{ incident_id: string; name: string; mobile_number: string; profile_picture?: string | null }>('/api/v1/incidents/reporters');
   return Object.fromEntries(records.filter((record) => record.mobile_number).map((record) => [record.incident_id, { name: record.name, mobileNumber: record.mobile_number, profilePicture: record.profile_picture ?? null }]));
 }
 
@@ -156,7 +164,7 @@ export type IncidentResponderEntry = { id: string; name: string; organization: s
 
 // Responder/admin-only; lists who acknowledged or took each active incident in progress.
 export async function getIncidentResponders(): Promise<Record<string, IncidentResponderEntry[]>> {
-  const records = await fetchRecords<{ incident_id: string; responder_id: string; name: string; responder_organization?: string | null; status: 'acknowledged' | 'in_progress'; created_at: string }>('/api/v1/incidents/responders');
+  const records = await fetchLiveRecords<{ incident_id: string; responder_id: string; name: string; responder_organization?: string | null; status: 'acknowledged' | 'in_progress'; created_at: string }>('/api/v1/incidents/responders');
   const grouped: Record<string, IncidentResponderEntry[]> = {};
   for (const record of records) {
     (grouped[record.incident_id] ??= []).push({ id: record.responder_id, name: record.name, organization: record.responder_organization ?? '', status: record.status, at: record.created_at });
@@ -184,7 +192,7 @@ export async function getIncidentPhotos(incidentId: string): Promise<IncidentPho
 
 export async function getResponderData(): Promise<ResponderDataSnapshot> {
   const [incidentResult, evacueeResult, disasterResult, centerResult, registrationResult] = await Promise.allSettled([
-    fetchRecords<Record<string, any>>('/api/v1/incidents'),
+    fetchLiveRecords<Record<string, any>>('/api/v1/incidents'),
     fetchRecords<Record<string, any>>('/api/v1/evacuees'),
     fetchRecords<Record<string, any>>('/api/v1/disasters'),
     fetchRecords<Record<string, any>>('/api/v1/centers'),

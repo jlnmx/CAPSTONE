@@ -280,11 +280,25 @@ class ScenePhotoAssignmentTests(unittest.TestCase):
             MagicMock(fetchone=MagicMock(return_value={"photo_uris": ["reported-photo"]})),
             MagicMock(fetchall=MagicMock(return_value=[{"photo_uri": "response-photo"}])),
         ]
+        responder = CurrentUser("responder-1", "r@example.com", "Responder", "responder", 0)
 
-        result = main.get_incident_photos("incident-1", connection, MagicMock())
+        result = main.get_incident_photos("incident-1", connection, responder)
 
         self.assertEqual(result, {"photoUris": ["reported-photo"], "responsePhotoUris": ["response-photo"]})
         self.assertEqual(connection.execute.call_count, 2)
+        self.assertIn("incident_responder_assignments", connection.execute.call_args_list[0].args[0])
+        self.assertEqual(connection.execute.call_args_list[0].args[1], ("incident-1", "responder", "responder-1"))
+
+    def test_undispatched_responder_cannot_read_incident_photos(self):
+        connection = MagicMock()
+        connection.execute.return_value.fetchone.return_value = None
+        responder = CurrentUser("responder-2", "other@example.com", "Other responder", "responder", 0)
+
+        with self.assertRaises(HTTPException) as error:
+            main.get_incident_photos("incident-1", connection, responder)
+
+        self.assertEqual(error.exception.status_code, 404)
+        connection.execute.assert_called_once()
 
     def test_only_dispatched_responders_can_submit_scene_photos(self):
         connection = MagicMock()
@@ -388,11 +402,15 @@ class ReporterContactTests(unittest.TestCase):
     def test_reporter_contacts_exclude_resolved_incidents(self):
         connection = MagicMock()
         connection.execute.return_value.fetchall.return_value = [{"incident_id": "i-1", "name": "Ana", "mobile_number": "09171234567"}]
+        responder = CurrentUser("responder-1", "r@example.com", "Responder", "responder", 0)
 
-        result = main.list_incident_reporters(connection, MagicMock())
+        result = main.list_incident_reporters(connection, responder)
 
         self.assertEqual(result[0]["mobile_number"], "09171234567")
-        self.assertIn("<> 'resolved'", connection.execute.call_args.args[0])
+        query, params = connection.execute.call_args.args
+        self.assertIn("<> 'resolved'", query)
+        self.assertIn("incident_responder_assignments", query)
+        self.assertEqual(params, ("responder", responder.id))
 
 
 class ResponderRosterTests(unittest.TestCase):
@@ -407,14 +425,17 @@ class ResponderRosterTests(unittest.TestCase):
     def test_roster_lists_dispatched_responders_of_active_incidents_only(self):
         connection = MagicMock()
         connection.execute.return_value.fetchall.return_value = [{"incident_id": "i-1", "name": "Ben", "status": "acknowledged"}]
+        responder = CurrentUser("responder-1", "r@example.com", "Responder", "responder", 0)
 
-        result = main.list_incident_responders(connection, MagicMock())
+        result = main.list_incident_responders(connection, responder)
 
         self.assertEqual(result[0]["name"], "Ben")
-        sql = connection.execute.call_args.args[0]
+        sql, params = connection.execute.call_args.args
         self.assertIn("<> 'resolved'", sql)
         self.assertIn("incident_responder_assignments", sql)
         self.assertIn("assignments.status = 'dispatched'", sql)
+        self.assertIn("my_assignments.responder_id = %s", sql)
+        self.assertEqual(params, ("responder", responder.id))
 
 
 class ResidentNotificationTests(unittest.TestCase):

@@ -1317,7 +1317,7 @@ def list_incidents(connection: psycopg.Connection = Depends(get_connection), use
             (user.id,),
         ).fetchall()
 
-    # Keep image bytes out of the frequently refreshed incident feed.
+    # Responders only receive incidents that are currently dispatched to them.
     rows = connection.execute(
         """
         SELECT incidents.id, incidents.type, incidents.description, incidents.severity, incidents.location_text AS location,
@@ -1328,8 +1328,17 @@ def list_incidents(connection: psycopg.Connection = Depends(get_connection), use
                incidents.response_eta_minutes, incidents.response_notes, incidents.verified_by, incidents.verified_at,
                incidents.arrived_at, incidents.arrival_latitude, incidents.arrival_longitude, incidents.resolved_at,
                incidents.created_at
-        FROM incidents ORDER BY incidents.created_at DESC
-        """
+        FROM incidents
+        WHERE (%s = 'admin' OR EXISTS (
+            SELECT 1
+            FROM incident_responder_assignments AS assignments
+            WHERE assignments.incident_id = incidents.id
+              AND assignments.responder_id = %s
+              AND assignments.status = 'dispatched'
+        ))
+        ORDER BY incidents.created_at DESC
+        """,
+        (user.role, user.id),
     ).fetchall()
     incidents = [{**row, "status_history": []} for row in rows]
     incident_ids = [incident["id"] for incident in incidents]
@@ -1360,11 +1369,22 @@ def list_incidents(connection: psycopg.Connection = Depends(get_connection), use
 def get_incident_photos(
     incident_id: str,
     connection: psycopg.Connection = Depends(get_connection),
-    _: CurrentUser = Depends(require_roles_or_admin_categories(("BCDRRMO",), "responder")),
+    user: CurrentUser = Depends(require_roles_or_admin_categories(("BCDRRMO",), "responder")),
 ):
     incident = connection.execute(
-        "SELECT photo_uris FROM incidents WHERE id = %s",
-        (incident_id,),
+        """
+        SELECT incidents.photo_uris
+        FROM incidents
+        WHERE incidents.id = %s
+          AND (%s = 'admin' OR EXISTS (
+              SELECT 1
+              FROM incident_responder_assignments AS assignments
+              WHERE assignments.incident_id = incidents.id
+                AND assignments.responder_id = %s
+                AND assignments.status = 'dispatched'
+          ))
+        """,
+        (incident_id, user.role, user.id),
     ).fetchone()
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found.")
@@ -1540,7 +1560,7 @@ def my_response_history(connection: psycopg.Connection = Depends(get_connection)
 
 
 @app.get("/api/v1/incidents/reporters")
-def list_incident_reporters(connection: psycopg.Connection = Depends(get_connection), _: CurrentUser = Depends(require_roles_or_admin_categories(("BCDRRMO",), "responder"))):
+def list_incident_reporters(connection: psycopg.Connection = Depends(get_connection), user: CurrentUser = Depends(require_roles_or_admin_categories(("BCDRRMO",), "responder"))):
     # Contact details are personal data, so they stay out of the public incident list.
     return connection.execute(
         """
@@ -1548,12 +1568,20 @@ def list_incident_reporters(connection: psycopg.Connection = Depends(get_connect
         FROM incidents
         JOIN users ON users.id = incidents.reporter_user_id
         WHERE incidents.status <> 'resolved'
-        """
+          AND (%s = 'admin' OR EXISTS (
+              SELECT 1
+              FROM incident_responder_assignments AS assignments
+              WHERE assignments.incident_id = incidents.id
+                AND assignments.responder_id = %s
+                AND assignments.status = 'dispatched'
+          ))
+        """,
+        (user.role, user.id),
     ).fetchall()
 
 
 @app.get("/api/v1/incidents/responders")
-def list_incident_responders(connection: psycopg.Connection = Depends(get_connection), _: CurrentUser = Depends(require_roles_or_admin_categories(("BCDRRMO",), "responder"))):
+def list_incident_responders(connection: psycopg.Connection = Depends(get_connection), user: CurrentUser = Depends(require_roles_or_admin_categories(("BCDRRMO",), "responder"))):
     # Only current deployments appear in the responder roster; assignment history remains stored separately.
     return connection.execute(
         """
@@ -1564,8 +1592,16 @@ def list_incident_responders(connection: psycopg.Connection = Depends(get_connec
         JOIN incidents ON incidents.id = assignments.incident_id
         WHERE incidents.status <> 'resolved'
           AND assignments.status = 'dispatched'
+          AND (%s = 'admin' OR EXISTS (
+              SELECT 1
+              FROM incident_responder_assignments AS my_assignments
+              WHERE my_assignments.incident_id = incidents.id
+                AND my_assignments.responder_id = %s
+                AND my_assignments.status = 'dispatched'
+          ))
         ORDER BY assignments.incident_id, assignments.assigned_at
-        """
+        """,
+        (user.role, user.id),
     ).fetchall()
 
 
