@@ -19,6 +19,8 @@ import { useResponderLive } from '@hooks/useRealtime';
 import { authenticatedFetch } from '@services/apiClient';
 import { resolveResponderLocationArea, type ResponderLocationArea } from '@services/responderLive';
 import { getResponsiveTabBarOptions, getResponsiveTabIconSize } from '@utils/responsiveTabBar';
+import type { ErrorBoundaryProps } from 'expo-router';
+import RouteErrorFallback from '@components/RouteErrorFallback';
 
 interface TabBarIconProps {
   name: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -226,6 +228,10 @@ export default function ResponderLayout() {
     {isAuthenticated && user?.role === 'responder' && <StartupLocationPermission onPermissionGranted={() => setLocationPermissionGranted(true)} />}
     </>
   );
+}
+
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <RouteErrorFallback {...props} />;
 }
 
 const styles = StyleSheet.create({
