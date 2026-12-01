@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarDays, Eye, Mail, MapPin, Pencil, Phone, Plus, RotateCcw, Search, ShieldCheck, UserRoundPlus, UserRoundX, Users, X } from 'lucide-react';
 import { createUser, getLogs, getResponderVerificationDocument, getUsers, reviewResponderApplication, updateUser } from '../api';
 import type { LogRecord, UserInput, UserRecord } from '../types';
@@ -289,7 +290,7 @@ export default function UsersView() {
       )}
     </section>
 
-    {formOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}><section className="modal-card modal-wide" role="dialog" aria-modal="true"><div className="modal-heading"><div><p className="eyebrow">ACCESS CONTROL</p><h2>{editing ? 'Edit account' : 'Create account'}</h2></div><button className="icon-button" onClick={closeForm} aria-label="Close">×</button></div><form className="form-grid" onSubmit={(event) => void submit(event)}>
+    {formOpen && createPortal(<div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}><section className="modal-card modal-wide" role="dialog" aria-modal="true" aria-labelledby="user-form-title"><div className="modal-heading"><div><p className="eyebrow">ACCESS CONTROL</p><h2 id="user-form-title">{editing ? 'Edit account' : 'Create account'}</h2></div><button className="icon-button" onClick={closeForm} aria-label="Close">×</button></div><form className="form-grid" onSubmit={(event) => void submit(event)}>
       <label className="form-field"><span>Full name *</span><input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
       <label className="form-field"><span>Email address *</span><input type="email" required readOnly={!!editing} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />{editing && <small className="user-email-help">Email changes must be verified by the account owner in their account settings.</small>}</label>
       <label className="form-field"><span>Role *</span><select disabled={editing?.id === activeUser?.id || editing?.isSuperAdmin} value={form.role} onChange={(event) => { const role = event.target.value as UserInput['role']; setForm({ ...form, role, adminCategory: role === 'Administrator' ? form.adminCategory : null, isSuperAdmin: role === 'Administrator' && form.isSuperAdmin }); }}>{roles.map((role) => <option key={role}>{role}</option>)}</select></label>
@@ -303,7 +304,7 @@ export default function UsersView() {
       {editing && <p className="user-password-help form-field-wide">Password changes are handled through the account’s secure password reset process.</p>}
       {formError && <InlineNotice tone="error">{formError}</InlineNotice>}
       <div className="modal-actions form-field-wide"><button type="button" className="button-secondary" onClick={closeForm}>Cancel</button><button type="submit" className="button-primary" disabled={saving}>{saving && <span className="button-spinner" />}{editing ? 'Save changes' : 'Create account'}</button></div>
-    </form></section></div>}
+    </form></section></div>, document.body)}
 
     {selectedUser && <div className="modal-backdrop user-overview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedUser(null); }}><section className="modal-card user-overview-modal" role="dialog" aria-modal="true" aria-labelledby="user-overview-title">
       <div className="user-overview-heading">
