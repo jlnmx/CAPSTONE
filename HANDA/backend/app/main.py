@@ -105,7 +105,19 @@ def gmail_api_configured() -> bool:
 
 
 def email_delivery_configured() -> bool:
-    return (gmail_api_configured() and bool(settings.smtp_from)) or bool(settings.smtp_host and settings.smtp_from)
+    return (gmail_api_configured() and bool(settings.smtp_from)) or smtp_delivery_configured()
+
+
+def smtp_delivery_configured() -> bool:
+    return bool(settings.smtp_host and settings.smtp_from)
+
+
+def deliver_smtp_message(message: EmailMessage) -> None:
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
+        server.starttls()
+        if settings.smtp_username:
+            server.login(settings.smtp_username, settings.smtp_password)
+        server.send_message(message)
 
 
 def google_oauth_error_detail(error: HTTPError) -> str:
@@ -152,9 +164,17 @@ def deliver_email_message(message: EmailMessage) -> None:
                 raise RuntimeError("Google OAuth did not return an access token.")
         except HTTPError as error:
             logger.warning("Gmail OAuth token exchange failed (HTTP %s; %s).", error.code, google_oauth_error_detail(error))
+            if smtp_delivery_configured():
+                logger.warning("Falling back to SMTP because the Gmail OAuth token exchange failed.")
+                deliver_smtp_message(message)
+                return
             raise
         except (URLError, TimeoutError, json.JSONDecodeError, RuntimeError) as error:
             logger.warning("Gmail OAuth token exchange failed (%s).", type(error).__name__)
+            if smtp_delivery_configured():
+                logger.warning("Falling back to SMTP because the Gmail OAuth token exchange failed.")
+                deliver_smtp_message(message)
+                return
             raise
 
         encoded_message = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii").rstrip("=")
@@ -177,12 +197,8 @@ def deliver_email_message(message: EmailMessage) -> None:
             raise
         return
 
-    if settings.smtp_host and settings.smtp_from:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
-            server.starttls()
-            if settings.smtp_username:
-                server.login(settings.smtp_username, settings.smtp_password)
-            server.send_message(message)
+    if smtp_delivery_configured():
+        deliver_smtp_message(message)
         return
 
     raise RuntimeError("Email delivery is not configured.")

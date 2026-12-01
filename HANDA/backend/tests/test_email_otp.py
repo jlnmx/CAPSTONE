@@ -182,6 +182,42 @@ class EmailOtpTests(unittest.TestCase):
         self.assertEqual(urlopen.call_count, 2)
         smtp_factory.assert_not_called()
 
+    def test_email_otp_falls_back_to_smtp_when_gmail_oauth_rejects_refresh_token(self):
+        configuration = SimpleNamespace(
+            gmail_api_client_id="oauth-client-id",
+            gmail_api_client_secret="oauth-client-secret",
+            gmail_api_refresh_token="refresh-token",
+            smtp_host="smtp.gmail.com",
+            smtp_port=587,
+            smtp_username="sender@gmail.com",
+            smtp_password="app-password",
+            smtp_from="sender@gmail.com",
+            password_reset_expiry_minutes=10,
+        )
+        oauth_rejection = HTTPError(
+            "https://oauth2.googleapis.com/token",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"error":"invalid_grant","error_description":"Refresh token is invalid."}'),
+        )
+        smtp = MagicMock()
+        smtp_context = MagicMock()
+        smtp_context.__enter__.return_value = smtp
+
+        with patch.object(main, "settings", configuration), \
+                patch.object(main, "urlopen", side_effect=oauth_rejection), \
+                patch.object(main.smtplib, "SMTP", return_value=smtp_context) as smtp_factory:
+            main.deliver_password_reset_otp("ana@example.com", "email", "123456", "account verification")
+        oauth_rejection.close()
+
+        smtp_factory.assert_called_once_with("smtp.gmail.com", 587, timeout=10)
+        smtp.starttls.assert_called_once()
+        smtp.login.assert_called_once_with("sender@gmail.com", "app-password")
+        message = smtp.send_message.call_args.args[0]
+        self.assertEqual(message["To"], "ana@example.com")
+        self.assertIn("123456", message.get_body(preferencelist=("plain",)).get_content())
+
     def test_email_otp_does_not_fall_back_to_smtp_after_gmail_network_error(self):
         configuration = SimpleNamespace(
             gmail_api_client_id="oauth-client-id",
