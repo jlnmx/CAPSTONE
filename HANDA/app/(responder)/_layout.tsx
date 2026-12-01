@@ -6,7 +6,7 @@ import { ThemeAwareView } from '@components/ThemeAware';
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Tabs, useRouter, useSegments } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import * as Location from 'expo-location';
 import { ThemedText as Text } from '@components/ThemedText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -144,22 +144,18 @@ export default function ResponderLayout() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const unreadIncidentCount = useUnreadActiveIncidentCount();
   const [locationPermissionGranted, setLocationPermissionGranted] = useState(false);
-  const router = useRouter();
-  const segments = useSegments();
   const { palette } = useTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const responsiveTabBar = getResponsiveTabBarOptions(width, insets.bottom, palette);
   const tabIconSize = getResponsiveTabIconSize(width);
 
-  useEffect(() => {
-    if (isLoading || segments[0] !== '(responder)') return;
-    if (!isAuthenticated) {
-      router.replace('/(auth)/login');
-    } else if (user?.role !== 'responder') {
-      router.replace(user?.role === 'resident' ? '/(resident)' : '/(admin)');
-    }
-  }, [isAuthenticated, isLoading, router, segments, user]);
+  if (!isLoading && !isAuthenticated) {
+    return <Redirect href="/(auth)/login" />;
+  }
+  if (!isLoading && user?.role !== 'responder') {
+    return <Redirect href={user?.role === 'resident' ? '/(resident)' : '/(admin)'} />;
+  }
 
   return (
     <>

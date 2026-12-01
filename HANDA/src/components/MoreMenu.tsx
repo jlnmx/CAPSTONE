@@ -17,7 +17,7 @@ import { claimUnassignedLocalData, getFailedSyncCount, getPendingSyncCount, getU
 import { syncPendingLocalData } from '@services/syncService';
 
 interface MoreMenuProps {
-  roleLabel: string;
+  roleLabel: 'Resident' | 'Responder';
 }
 
 type MenuItem = {
@@ -75,7 +75,9 @@ export function MoreMenu({ roleLabel }: MoreMenuProps) {
     try {
       if (await logout()) {
         setIsLogoutDialogOpen(false);
-        router.replace('/(auth)/login');
+        if (roleLabel === 'Resident') {
+          router.replace('/(auth)/login');
+        }
       }
     } catch (error) {
       console.error('Logout failed:', error);
