@@ -5,6 +5,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ThemedText as Text } from '@components/ThemedText';
 import { Colors } from '@constants/colors';
 import { incidentStatusColor, incidentStatusLabel, isActiveIncidentStatus } from '@constants/incidentStatus';
+import { createIncidentInfoContent } from '@services/map/incidentInfoContent';
 import type { MapEvacuationCenter } from '@/types/index';
 import type { MapIncidentPoint } from './LeafletMap.types';
 import useMapConnectivity from '@services/map/useMapConnectivity';
@@ -123,13 +124,10 @@ export default function LeafletMap({ centers = [], incidents = [], onSelectCente
         title: incident.type,
         icon: { path: google.maps.SymbolPath.CIRCLE, scale: incident.status === 'reported' ? 9 : 8, fillColor: color, fillOpacity: 1, strokeColor: color, strokeOpacity: 0.45, strokeWeight: 7 },
       });
-      const content = document.createElement('div');
-      const title = document.createElement('strong');
-      title.textContent = incident.type;
-      const details = document.createElement('div');
-      details.textContent = `${incidentStatusLabel(incident.status)} · ${incident.location}`;
-      content.append(title, details);
-      const info = new google.maps.InfoWindow({ content });
+      const info = new google.maps.InfoWindow({
+        content: createIncidentInfoContent(incident),
+        maxWidth: 280,
+      });
       infoWindows.push(info);
       marker.addListener('click', () => info.open({ map, anchor: marker }));
       markers.push(marker);

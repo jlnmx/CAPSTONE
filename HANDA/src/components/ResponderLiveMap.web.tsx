@@ -11,6 +11,7 @@ import { getResponderData, ResponderDataSnapshot } from '@services/responderData
 import useMapConnectivity from '@services/map/useMapConnectivity';
 import { loadGoogleMapsApi } from '@services/map/googleMapsWeb';
 import { createEvacuationCenterInfoContent } from '@services/map/evacuationCenterInfoContent';
+import { createIncidentInfoContent } from '@services/map/incidentInfoContent';
 import OfflineMapCanvas from './OfflineMapCanvas';
 import type { OfflineMapPoint } from './OfflineMapCanvas';
 import MapNavigation from './MapNavigation';
@@ -141,22 +142,14 @@ export default function ResponderLiveMap() {
         title: incident.type,
         icon: { path: google.maps.SymbolPath.CIRCLE, scale: incident.status === 'reported' ? 9 : 8, fillColor: incidentStatusColor(incident.status), fillOpacity: 1, strokeColor: incidentStatusColor(incident.status), strokeOpacity: 0.45, strokeWeight: 7 },
       });
-      const content = document.createElement('div');
-      const title = document.createElement('strong');
-      title.textContent = incident.type;
-      const details = document.createElement('div');
-      details.textContent = `${incident.status.replace(/_/g, ' ')} · ${incident.location}`;
-      const navigateButton = document.createElement('button');
-      navigateButton.type = 'button';
-      navigateButton.textContent = 'Navigate';
-      Object.assign(navigateButton.style, { marginTop: '8px', border: '0', borderRadius: '8px', padding: '7px 12px', background: '#D45B92', color: '#ffffff', fontWeight: '700', cursor: 'pointer' });
-      navigateButton.addEventListener('click', () => setNavigationTarget({
-        title: incident.type,
-        latitude: incident.latitude!,
-        longitude: incident.longitude!,
-      }));
-      content.append(title, details, navigateButton);
-      const info = new google.maps.InfoWindow({ content });
+      const info = new google.maps.InfoWindow({
+        content: createIncidentInfoContent(incident, () => setNavigationTarget({
+          title: incident.type,
+          latitude: incident.latitude!,
+          longitude: incident.longitude!,
+        })),
+        maxWidth: 280,
+      });
       marker.addListener('click', () => info.open({ map, anchor: marker }));
       markers.push(marker);
     });

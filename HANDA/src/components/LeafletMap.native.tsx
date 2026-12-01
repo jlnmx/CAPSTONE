@@ -7,6 +7,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ThemedText as Text } from '@components/ThemedText';
 import { Colors } from '@constants/colors';
 import { incidentStatusColor, incidentStatusLabel, isActiveIncidentStatus } from '@constants/incidentStatus';
+import { formatIncidentMapLocation } from '@services/map/incidentMapDetails';
 import type { MapEvacuationCenter } from '@/types/index';
 import type { MapIncidentPoint } from './LeafletMap.types';
 import IncidentMapMarker from './IncidentMapMarker';
@@ -168,7 +169,7 @@ export default function LeafletMap({ centers = [], incidents = [], onSelectCente
             key={`incident-${incident.id}`}
             coordinate={{ latitude: incident.latitude, longitude: incident.longitude }}
             title={incident.type}
-            description={incidentStatusLabel(incident.status)}
+            description={`${incidentStatusLabel(incident.status)} · ${formatIncidentMapLocation(incident.location)}`}
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <IncidentMapMarker color={incidentStatusColor(incident.status)} />
