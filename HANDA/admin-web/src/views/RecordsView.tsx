@@ -1,11 +1,12 @@
-import React, { FormEvent, useEffect, useMemo, useState } from 'react';
+import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownUp, CalendarDays, Check, ChevronLeft, ChevronRight, Download, Mail, MapPin, Phone, Plus, Search, SlidersHorizontal, Trash2, UserRoundPlus, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { createEvacuationRegistration, getAdminSnapshot, getCenters, getUsers } from '../api';
-import type { AdminSnapshot, CenterRecord, EvacuationHouseholdMemberInput, EvacuationRegistrationInput, EvacueeRecord, IncidentRecord, UserRecord } from '../types';
+import { createEvacuationRegistration, getAdminSnapshot, getCenters, getIncidentPhotos, getUsers } from '../api';
+import type { AdminSnapshot, CenterRecord, EvacuationHouseholdMemberInput, EvacuationRegistrationInput, EvacueeRecord, IncidentPhotos, IncidentRecord, UserRecord } from '../types';
 import { EmptyState, InlineNotice, LoadingState, PageHeading } from '../components/UI';
 import { useAuth } from '../auth';
 import { buildCsv, buildIncidentCsv, downloadReportFile } from '../reports';
+import { useIncidentUpdates } from '../responderLive';
 
 const emptySnapshot: AdminSnapshot = { incidents: [], evacuees: [], centers: [], activePersonnel: 0, source: 'unavailable' };
 type RecordPeriod = 'all' | 'week' | 'month' | 'year';
@@ -38,16 +39,22 @@ export default function RecordsView({ mode }: { mode: 'all' | 'incidents' | 'eva
   const [period, setPeriod] = useState<RecordPeriod>('all');
   const [addEvacueeOpen, setAddEvacueeOpen] = useState(false);
 
-  async function refresh() {
-    setLoading(true);
+  const refresh = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       setData(await getAdminSnapshot(user?.isSuperAdmin ? undefined : user?.adminCategory ?? null));
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Records could not be loaded.');
-    } finally { setLoading(false); }
-  }
-  useEffect(() => { void refresh(); }, [user?.id, user?.adminCategory, user?.isSuperAdmin]);
+    } finally {
+      if (!quiet) setLoading(false);
+    }
+  }, [user?.id, user?.adminCategory, user?.isSuperAdmin]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  useIncidentUpdates(
+    () => refresh(true),
+    mode === 'incidents' || (mode === 'all' && tab === 'incidents'),
+  );
   useEffect(() => {
     if (mode === 'evacuees') setTab('evacuees');
     else if (mode === 'incidents') setTab('incidents');
@@ -369,8 +376,8 @@ function IncidentTable({ rows, filtered }: { rows: IncidentRecord[]; filtered: b
         <span className="avatar avatar-table" style={row.reporterPicture ? { padding: 0, overflow: 'hidden' } : undefined}>{row.reporterPicture ? <img src={row.reporterPicture} alt={`${row.reporterName || 'Resident'} profile`} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} /> : (row.reporterName || 'R').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
         <span><strong>{row.reporterName || 'Resident'}</strong><small className="cell-subtitle">{row.reporterContact}</small></span>
       </div> : '—'}</td>
-      <td><PhotoCell photos={row.photoUris || []} title={`${row.type} reported`} /></td>
-      <td><PhotoCell photos={row.responsePhotoUris || []} title={`${row.type} scene`} /></td>
+      <td><PhotoCell incidentId={row.id} count={row.photoCount ?? row.photoUris?.length ?? 0} source="photoUris" title={`${row.type} reported`} /></td>
+      <td><PhotoCell incidentId={row.id} count={row.responsePhotoCount ?? row.responsePhotoUris?.length ?? 0} source="responsePhotoUris" title={`${row.type} scene`} /></td>
       <td className="incident-date-cell">{formatDate(row.createdAt)}</td>
       <td><StatusPill value={row.status} /></td>
       <td><span className="sync-state"><i />{row.syncStatus}</span></td>
@@ -378,34 +385,75 @@ function IncidentTable({ rows, filtered }: { rows: IncidentRecord[]; filtered: b
   </table></div>;
 }
 
-function PhotoCell({ photos, title }: { photos: string[]; title: string }) {
+function PhotoCell({ incidentId, count, source, title }: { incidentId: string; count: number; source: keyof IncidentPhotos; title: string }) {
+  const [photos, setPhotos] = useState<string[] | null>(null);
   const [open, setOpen] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const requestId = useRef(0);
+  const photoUris = photos ?? [];
+
+  useEffect(() => {
+    setPhotos(null);
+    setOpen(null);
+    setLoading(false);
+    setError('');
+    return () => { requestId.current += 1; };
+  }, [incidentId, count, source]);
+
   useEffect(() => {
     if (open === null) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(null);
       if (event.key === 'ArrowLeft') setOpen((index) => index === null ? null : Math.max(0, index - 1));
-      if (event.key === 'ArrowRight') setOpen((index) => index === null ? null : Math.min(photos.length - 1, index + 1));
+      if (event.key === 'ArrowRight') setOpen((index) => index === null ? null : Math.min(photoUris.length - 1, index + 1));
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, photos.length]);
-  if (!photos.length) return <>—</>;
+  }, [open, photoUris.length]);
+
+  const openViewer = async () => {
+    if (photoUris.length) {
+      setOpen(0);
+      return;
+    }
+    const request = ++requestId.current;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await getIncidentPhotos(incidentId);
+      if (requestId.current !== request) return;
+      const loadedPhotos = result[source];
+      setPhotos(loadedPhotos);
+      if (loadedPhotos.length) setOpen(0);
+      else setError('No photos were returned. Refresh to check again.');
+    } catch (cause) {
+      if (requestId.current !== request) return;
+      console.error(`Could not load ${title.toLowerCase()} photos:`, cause);
+      setError('Could not load photos. Click to retry.');
+    } finally {
+      if (requestId.current === request) setLoading(false);
+    }
+  };
+
+  if (count < 1) return <>—</>;
   return <>
     <div className="photo-cell">
-      {photos.slice(0, 2).map((uri, index) => <button type="button" className="photo-thumbnail" key={index} onClick={() => setOpen(index)} aria-label={`View ${title} photo ${index + 1} of ${photos.length}`}><img src={uri} alt="" /></button>)}
-      {photos.length > 2 && <button type="button" className="photo-more" onClick={() => setOpen(2)} aria-label={`View all ${photos.length} ${title} photos`}>+{photos.length - 2}</button>}
+      <button type="button" className="photo-more" onClick={() => void openViewer()} disabled={loading} aria-label={`View ${count} ${title} photos`}>
+        {loading ? '…' : count}
+      </button>
+      {error && <span className="cell-subtitle" role="status">{error}</span>}
     </div>
-    {open !== null && createPortal(<div className="photo-viewer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(null); }}>
+    {open !== null && photoUris.length > 0 && createPortal(<div className="photo-viewer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(null); }}>
       <section className="photo-viewer" role="dialog" aria-modal="true" aria-label={`${title} photos`}>
         <div className="photo-viewer-heading"><div><p className="eyebrow">INCIDENT PHOTOS</p><h2>{title}</h2></div><button className="icon-button" onClick={() => setOpen(null)} aria-label="Close photo viewer"><X size={18} /></button></div>
         <div className="photo-viewer-stage">
           <button type="button" className="photo-viewer-nav" onClick={() => setOpen((index) => index === null ? null : Math.max(0, index - 1))} disabled={open === 0} aria-label="Previous photo"><ChevronLeft size={20} /></button>
-          <img src={photos[open]} alt={`${title} photo ${open + 1}`} />
-          <button type="button" className="photo-viewer-nav" onClick={() => setOpen((index) => index === null ? null : Math.min(photos.length - 1, index + 1))} disabled={open === photos.length - 1} aria-label="Next photo"><ChevronRight size={20} /></button>
+          <img src={photoUris[open]} alt={`${title} photo ${open + 1}`} />
+          <button type="button" className="photo-viewer-nav" onClick={() => setOpen((index) => index === null ? null : Math.min(photoUris.length - 1, index + 1))} disabled={open === photoUris.length - 1} aria-label="Next photo"><ChevronRight size={20} /></button>
         </div>
-        <div className="photo-viewer-footer"><span>{open + 1} of {photos.length} photos</span><div className="photo-viewer-thumbnails" aria-label="Choose a photo">
-          {photos.map((uri, index) => <button type="button" key={index} className={`photo-viewer-thumb ${open === index ? 'photo-viewer-thumb-active' : ''}`} onClick={() => setOpen(index)} aria-label={`Show photo ${index + 1}`} aria-pressed={open === index}><img src={uri} alt="" /></button>)}
+        <div className="photo-viewer-footer"><span>{open + 1} of {photoUris.length} photos</span><div className="photo-viewer-thumbnails" aria-label="Choose a photo">
+          {photoUris.map((uri, index) => <button type="button" key={index} className={`photo-viewer-thumb ${open === index ? 'photo-viewer-thumb-active' : ''}`} onClick={() => setOpen(index)} aria-label={`Show photo ${index + 1}`} aria-pressed={open === index}><img src={uri} alt="" /></button>)}
         </div></div>
       </section>
     </div>, document.body)}

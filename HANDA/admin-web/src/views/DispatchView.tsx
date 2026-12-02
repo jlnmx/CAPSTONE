@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Activity, Check, Clock3, MapPin, Radio, RefreshCw, Search, Send, Users, X } from 'lucide-react';
-import { dispatchIncident, getDispatchData, updateIncidentStatus } from '../api';
+import { dispatchIncident, getDispatchData, getIncidentPhotos, updateIncidentStatus } from '../api';
 import { EmptyState, InlineNotice, LoadingState, PageHeading } from '../components/UI';
-import type { IncidentAssignment, IncidentRecord } from '../types';
-import { useResponderLive } from '../responderLive';
+import type { IncidentAssignment, IncidentPhotos, IncidentRecord } from '../types';
+import { useIncidentUpdates, useResponderLive } from '../responderLive';
 
 const ACTIVE_STATUSES = new Set(['reported', 'acknowledged', 'in_progress']);
 const STATUS_ORDER: Record<string, number> = { reported: 0, acknowledged: 1, in_progress: 2 };
@@ -54,6 +54,10 @@ export default function DispatchView() {
   const [severityFilter, setSeverityFilter] = useState('all');
   const [incidentSort, setIncidentSort] = useState('newest');
   const [previewPhoto, setPreviewPhoto] = useState<{ uri: string; title: string } | null>(null);
+  const [incidentPhotoData, setIncidentPhotoData] = useState<{ incidentId: string; photos: IncidentPhotos } | null>(null);
+  const [photosLoading, setPhotosLoading] = useState(false);
+  const [photosError, setPhotosError] = useState('');
+  const [photoRetry, setPhotoRetry] = useState(0);
   const [responderSearch, setResponderSearch] = useState('');
   const [responderStatusFilter, setResponderStatusFilter] = useState('all');
   const [responderSort, setResponderSort] = useState('nearest');
@@ -92,9 +96,8 @@ export default function DispatchView() {
 
   useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => void refresh(true), 15_000);
-    return () => window.clearInterval(interval);
   }, [refresh]);
+  useIncidentUpdates(() => refresh(true));
 
   useEffect(() => {
     setSelectedResponderIds([]);
@@ -139,6 +142,29 @@ export default function DispatchView() {
   }, [filteredIncidents, selectedIncidentId]);
 
   const incident = filteredIncidents.find((item) => item.id === selectedIncidentId) ?? filteredIncidents[0];
+  useEffect(() => {
+    if (!incident) {
+      setIncidentPhotoData(null);
+      setPhotosLoading(false);
+      setPhotosError('');
+      return undefined;
+    }
+    let active = true;
+    setIncidentPhotoData(null);
+    setPhotosLoading(true);
+    setPhotosError('');
+    void getIncidentPhotos(incident.id)
+      .then((photos) => {
+        if (active) setIncidentPhotoData({ incidentId: incident.id, photos });
+      })
+      .catch((cause: unknown) => {
+        if (active) setPhotosError(cause instanceof Error ? cause.message : 'Incident photos could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setPhotosLoading(false);
+      });
+    return () => { active = false; };
+  }, [incident?.id, incident?.photoCount, incident?.responsePhotoCount, photoRetry]);
   const assigned = incident ? assignments[incident.id] ?? [] : [];
   const assignedIds = useMemo(() => new Set(assigned.map((item) => item.responder_id)), [assigned]);
   const sortedResponders = useMemo(() => [...responders].map((responder) => {
@@ -238,6 +264,7 @@ export default function DispatchView() {
     : apiStatus === 'error'
       ? 'Responder live status is unavailable; retrying'
       : 'Connecting to live responder status';
+  const incidentPhotos = incident && incidentPhotoData?.incidentId === incident.id ? incidentPhotoData.photos : null;
 
   return <div className="page-content dispatch-page">
     <PageHeading eyebrow="FIELD OPERATIONS" title="Dispatch responders" description="Select an active incident, then choose active responders to deploy. Responders are ordered by their latest live GPS position relative to the incident." action={<button className="button-secondary" onClick={() => void refresh(true)} disabled={loading || refreshing}><RefreshCw size={15} /> Refresh</button>} />
@@ -319,11 +346,13 @@ export default function DispatchView() {
           {incident.latitude != null && incident.longitude != null && <small className="dispatch-coordinates">{incident.latitude.toFixed(5)}, {incident.longitude.toFixed(5)}</small>}
           <p className="dispatch-description">{incident.description || 'No additional details provided.'}</p>
           {[
-            { title: 'Resident photos', photos: incident.photoUris ?? [] },
-            { title: 'Responder photos', photos: incident.responsePhotoUris ?? [] },
+            { title: 'Resident photos', photos: incidentPhotos?.photoUris ?? [], count: incident.photoCount ?? 0 },
+            { title: 'Responder photos', photos: incidentPhotos?.responsePhotoUris ?? [], count: incident.responsePhotoCount ?? 0 },
           ].map((group) => <section className="dispatch-incident-photo-section" key={group.title}>
-            <div className="incident-overview-section-heading"><h3>{group.title}</h3><span>{group.photos.length}</span></div>
-            {group.photos.length ? <div className="incident-overview-photos">
+            <div className="incident-overview-section-heading"><h3>{group.title}</h3><span>{incidentPhotos ? group.photos.length : group.count}</span></div>
+            {photosLoading && !incidentPhotos ? <p className="dispatch-no-photos">Loading photos...</p>
+              : photosError ? <p className="dispatch-no-photos" role="alert">{photosError} <button type="button" className="text-button" onClick={() => setPhotoRetry((value) => value + 1)}>Retry</button></p>
+                : group.photos.length ? <div className="incident-overview-photos">
               {group.photos.map((uri, index) => <button
                 type="button"
                 key={`${group.title}-${index}`}

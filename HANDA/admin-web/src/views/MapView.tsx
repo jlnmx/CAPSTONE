@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Activity, AlertTriangle, Building2, Clock3, Expand, LocateFixed, MapPin, RefreshCw, Shrink, Satellite, X } from 'lucide-react';
-import { getCommandMapSnapshot } from '../api';
-import type { CenterRecord, IncidentRecord } from '../types';
+import { getCommandMapSnapshot, getIncidentPhotos } from '../api';
+import type { CenterRecord, IncidentPhotos, IncidentRecord } from '../types';
 import { BINAN_HAZARD_AREAS } from '../../../src/services/map/hazardAreas';
 import { isActiveIncidentStatus } from '../../../src/constants/incidentStatus';
 import { useAuth } from '../auth';
+import { useIncidentUpdates } from '../responderLive';
 
 const BINAN: [number, number] = [14.3036, 121.0781];
 const GOOGLE_MAPS_CALLBACK = '__handaGoogleMapsReady';
@@ -203,14 +204,35 @@ function IncidentOverviewModal({
   onViewPhoto: (uri: string, title: string) => void;
   offline: boolean;
 }) {
+  const [photos, setPhotos] = useState<IncidentPhotos | null>(null);
+  const [photosLoading, setPhotosLoading] = useState(false);
+  const [photosError, setPhotosError] = useState('');
+  const [photoRetry, setPhotoRetry] = useState(0);
   const statusHistory = [
     { status: 'reported', at: incident.createdAt, actorName: incident.reporterName || 'Resident' },
     ...(incident.statusHistory ?? []),
   ].sort((first, second) => Date.parse(first.at) - Date.parse(second.at));
   const valueOrFallback = (value?: string | number | null) => value === undefined || value === null || value === '' ? 'Not provided' : String(value);
+  useEffect(() => {
+    if (offline) {
+      setPhotos(null);
+      setPhotosLoading(false);
+      setPhotosError('');
+      return undefined;
+    }
+    let active = true;
+    setPhotos(null);
+    setPhotosLoading(true);
+    setPhotosError('');
+    void getIncidentPhotos(incident.id)
+      .then((result) => { if (active) setPhotos(result); })
+      .catch((cause: unknown) => { if (active) setPhotosError(cause instanceof Error ? cause.message : 'Incident photos could not be loaded.'); })
+      .finally(() => { if (active) setPhotosLoading(false); });
+    return () => { active = false; };
+  }, [incident.id, offline, photoRetry]);
   const photoGroups = [
-    { title: 'Resident photos', photos: incident.photoUris ?? [] },
-    { title: 'Responder photos', photos: incident.responsePhotoUris ?? [] },
+    { title: 'Resident photos', photos: photos?.photoUris ?? incident.photoUris ?? [], count: incident.photoCount ?? incident.photoUris?.length ?? 0 },
+    { title: 'Responder photos', photos: photos?.responsePhotoUris ?? incident.responsePhotoUris ?? [], count: incident.responsePhotoCount ?? incident.responsePhotoUris?.length ?? 0 },
   ];
 
   return createPortal(<div className="modal-backdrop incident-overview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -262,8 +284,11 @@ function IncidentOverviewModal({
         </section>
 
         {photoGroups.map((group) => <section className="incident-overview-section" key={group.title}>
-          <div className="incident-overview-section-heading"><h3>{group.title}</h3><span>{group.photos.length}</span></div>
-          {group.photos.length ? <div className="incident-overview-photos">
+          <div className="incident-overview-section-heading"><h3>{group.title}</h3><span>{photos ? group.photos.length : group.count}</span></div>
+          {offline ? <p className="incident-overview-empty">Photos are unavailable in the offline snapshot.</p>
+            : photosLoading && !photos ? <p className="incident-overview-empty">Loading photos...</p>
+              : photosError ? <p className="incident-overview-empty" role="alert">{photosError} <button type="button" className="button-secondary" onClick={() => setPhotoRetry((value) => value + 1)}>Retry</button></p>
+                : group.photos.length ? <div className="incident-overview-photos">
             {group.photos.map((uri, index) => <button type="button" key={`${group.title}-${index}`} onClick={() => onViewPhoto(uri, `${group.title} ${index + 1}`)} aria-label={`View ${group.title.toLowerCase()} photo ${index + 1}`}>
               <img src={uri} alt={`${group.title} ${index + 1}`} loading="lazy" />
             </button>)}
@@ -348,6 +373,13 @@ export default function MapView() {
       setRefreshing(false);
     }
   }, [adminCategory, snapshotStorageKey]);
+  useIncidentUpdates(() => refresh(true), online && canSeeIncidents);
+
+  useEffect(() => {
+    if (!online || canSeeIncidents) return undefined;
+    const timer = window.setInterval(() => void refresh(true), 15_000);
+    return () => window.clearInterval(timer);
+  }, [canSeeIncidents, online, refresh]);
 
   useEffect(() => {
     if (!online) {
@@ -357,8 +389,7 @@ export default function MapView() {
       return undefined;
     }
     void refresh();
-    const interval = window.setInterval(() => void refresh(true), 15_000);
-    return () => window.clearInterval(interval);
+    return undefined;
   }, [refresh, online]);
 
   useEffect(() => {

@@ -1,9 +1,16 @@
-import type { ActiveResponderRecord, AdminCategory, AdminSnapshot, CenterRecord, EvacuationRegistrationInput, EvacuationRegistrationRecord, EvacueeRecord, IncidentAssignment, IncidentRecord, IncidentStatusEvent, LogRecord, UserInput, UserRecord } from './types';
+import type { ActiveResponderRecord, AdminCategory, AdminSnapshot, CenterRecord, EvacuationRegistrationInput, EvacuationRegistrationRecord, EvacueeRecord, IncidentAssignment, IncidentPhotos, IncidentRecord, IncidentStatusEvent, LogRecord, UserInput, UserRecord } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_URL?.trim() || 'http://localhost:8000').replace(/\/$/, '');
 export const ACCESS_TOKEN_KEY = 'handa.accessToken';
 
 let onUnauthorized: () => void = () => undefined;
+
+function normalizePhotoCount(value: unknown, fallback: number) {
+  if (value == null) return fallback;
+  const count = typeof value === 'number' ? value : Number(value);
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error('The incident service returned an invalid photo count.');
+  return count;
+}
 
 export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler;
@@ -35,6 +42,8 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 }
 
 function normalizeIncident(record: Record<string, any>): IncidentRecord {
+  const photoUris = (Array.isArray(record.photoUris ?? record.photo_uris) ? (record.photoUris ?? record.photo_uris) : []).filter((uri: unknown) => typeof uri === 'string' && uri);
+  const responsePhotoUris = (Array.isArray(record.responsePhotoUris ?? record.response_photo_uris) ? (record.responsePhotoUris ?? record.response_photo_uris) : []).filter((uri: unknown) => typeof uri === 'string' && uri);
   return {
     id: String(record.id),
     type: record.type || 'Incident',
@@ -51,8 +60,10 @@ function normalizeIncident(record: Record<string, any>): IncidentRecord {
     responseOrganizations: record.responseOrganizations ?? record.response_organizations ?? '',
     responseEtaMinutes: record.responseEtaMinutes ?? record.response_eta_minutes ?? null,
     responseNotes: record.responseNotes ?? record.response_notes ?? '',
-    photoUris: (Array.isArray(record.photoUris ?? record.photo_uris) ? (record.photoUris ?? record.photo_uris) : []).filter((uri: unknown) => typeof uri === 'string' && uri),
-    responsePhotoUris: (Array.isArray(record.responsePhotoUris ?? record.response_photo_uris) ? (record.responsePhotoUris ?? record.response_photo_uris) : []).filter((uri: unknown) => typeof uri === 'string' && uri),
+    photoCount: normalizePhotoCount(record.photoCount ?? record.photo_count, photoUris.length),
+    responsePhotoCount: normalizePhotoCount(record.responsePhotoCount ?? record.response_photo_count, responsePhotoUris.length),
+    photoUris,
+    responsePhotoUris,
     statusHistory: normalizeIncidentStatusHistory(record.statusHistory ?? record.status_history),
   };
 }
@@ -135,6 +146,22 @@ export async function getDispatchData() {
     incidents: incidentRows.map(normalizeIncident),
     responders,
     assignments,
+  };
+}
+
+export async function getIncidentPhotos(incidentId: string): Promise<IncidentPhotos> {
+  const result = await apiRequest<{ photoUris?: unknown; responsePhotoUris?: unknown }>(
+    `/api/v1/incidents/${encodeURIComponent(incidentId)}/photos`,
+  );
+  const parseUris = (value: unknown, field: string): string[] => {
+    if (!Array.isArray(value) || !value.every((uri) => typeof uri === 'string')) {
+      throw new Error(`The incident photo service returned invalid ${field}.`);
+    }
+    return value;
+  };
+  return {
+    photoUris: parseUris(result.photoUris, 'resident photos'),
+    responsePhotoUris: parseUris(result.responsePhotoUris, 'responder photos'),
   };
 }
 

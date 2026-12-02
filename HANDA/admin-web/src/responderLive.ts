@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import { apiRequest } from './api';
 
@@ -284,4 +284,128 @@ export function useResponderLive() {
   }, []);
 
   return { responders, status, errorMessage, apiStatus, apiErrorMessage };
+}
+
+export function useIncidentUpdates(onUpdate: () => void | Promise<void>, enabled = true) {
+  const onUpdateRef = useRef(onUpdate);
+  onUpdateRef.current = onUpdate;
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let active = true;
+    let channel: RealtimeChannel | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let tokenTimer: ReturnType<typeof setTimeout> | undefined;
+    let eventTimer: ReturnType<typeof setTimeout> | undefined;
+    let retryCount = 0;
+    let refreshRunning = false;
+    let refreshQueued = false;
+    let warned = false;
+    const supabase = getClient();
+
+    const refreshData = async () => {
+      if (!active) return;
+      if (refreshRunning) {
+        refreshQueued = true;
+        return;
+      }
+      refreshRunning = true;
+      try {
+        await onUpdateRef.current();
+      } catch (error) {
+        console.error('Automatic incident refresh failed.', error);
+      } finally {
+        refreshRunning = false;
+        if (refreshQueued && active) {
+          refreshQueued = false;
+          void refreshData();
+        }
+      }
+    };
+
+    const scheduleRefresh = () => {
+      if (eventTimer) clearTimeout(eventTimer);
+      eventTimer = setTimeout(() => {
+        eventTimer = undefined;
+        void refreshData();
+      }, 120);
+    };
+
+    const scheduleReconnect = (failedChannel?: RealtimeChannel) => {
+      if (!active || reconnectTimer || (failedChannel && channel !== failedChannel)) return;
+      const staleChannel = channel;
+      channel = null;
+      if (tokenTimer) clearTimeout(tokenTimer);
+      tokenTimer = undefined;
+      if (staleChannel && supabase) void supabase.removeChannel(staleChannel);
+      if (!warned) {
+        console.warn('Incident Realtime is unavailable; automatic polling will continue.');
+        warned = true;
+      }
+      const delay = Math.min(30_000, 2_000 * 2 ** retryCount);
+      retryCount += 1;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = undefined;
+        void connect();
+      }, delay);
+    };
+
+    const scheduleTokenRefresh = (subscribedChannel: RealtimeChannel) => {
+      if (!active || channel !== subscribedChannel) return;
+      if (tokenTimer) clearTimeout(tokenTimer);
+      const refreshIn = Math.max(10_000, (tokenExpiresAt - Date.now()) * 0.75);
+      tokenTimer = setTimeout(() => {
+        void refreshRealtimeAuth(true)
+          .then(() => scheduleTokenRefresh(subscribedChannel))
+          .catch(() => scheduleReconnect(subscribedChannel));
+      }, refreshIn);
+    };
+
+    const connect = async () => {
+      if (!active || !supabase) return;
+      try {
+        await refreshRealtimeAuth();
+        if (!active) return;
+        const nextChannel = supabase.channel('incidents:feed', {
+          config: { private: true, broadcast: { self: false } },
+        });
+        channel = nextChannel;
+        nextChannel
+          .on('broadcast', { event: 'incident_changed' }, scheduleRefresh)
+          .subscribe((status) => {
+            if (!active || channel !== nextChannel) return;
+            if (status === 'SUBSCRIBED') {
+              retryCount = 0;
+              warned = false;
+              scheduleTokenRefresh(nextChannel);
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+              scheduleReconnect(nextChannel);
+            }
+          });
+      } catch {
+        scheduleReconnect();
+      }
+    };
+
+    if (supabase) void connect();
+    else console.warn('Incident Realtime is not configured; automatic polling will continue.');
+
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') scheduleRefresh();
+    }, 15_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') scheduleRefresh();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      active = false;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (tokenTimer) clearTimeout(tokenTimer);
+      if (eventTimer) clearTimeout(eventTimer);
+      window.clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (channel && supabase) void supabase.removeChannel(channel);
+    };
+  }, [enabled]);
 }

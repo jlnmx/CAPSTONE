@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ArrowRight, Building2, CircleCheck, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { getAdminSnapshot } from '../api';
 import type { AdminSnapshot } from '../types';
 import { EmptyState, InlineNotice, LoadingState, MetricCard, PageHeading } from '../components/UI';
 import { useAuth } from '../auth';
+import { useIncidentUpdates } from '../responderLive';
 
 const emptySnapshot: AdminSnapshot = { incidents: [], evacuees: [], centers: [], activePersonnel: 0, source: 'unavailable' };
 
@@ -13,9 +14,10 @@ export default function DashboardView() {
   const [data, setData] = useState(emptySnapshot);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const canSeeIncidents = !!user?.isSuperAdmin || user?.adminCategory === 'BCDRRMO';
 
-  async function refresh() {
-    setLoading(true);
+  const refresh = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const snapshot = await getAdminSnapshot(user?.isSuperAdmin ? undefined : user?.adminCategory ?? null);
       setData(snapshot);
@@ -23,12 +25,12 @@ export default function DashboardView() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Command data could not be loaded.');
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
-  }
+  }, [user?.id, user?.adminCategory, user?.isSuperAdmin]);
 
-  useEffect(() => { void refresh(); }, [user?.id, user?.adminCategory, user?.isSuperAdmin]);
-  const canSeeIncidents = !!user?.isSuperAdmin || user?.adminCategory === 'BCDRRMO';
+  useEffect(() => { void refresh(); }, [refresh]);
+  useIncidentUpdates(() => refresh(true), canSeeIncidents);
   const canSeeEvacuation = !!user?.isSuperAdmin || user?.adminCategory === 'CSWD';
   const hasScope = !!user?.isSuperAdmin || Boolean(user?.adminCategory);
   const activeIncidents = data.incidents.filter((incident) => incident.status !== 'resolved').length;

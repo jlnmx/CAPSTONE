@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Archive, ArrowRight, Camera, Check, Cloud, Download, FileClock, LockKeyhole, Mail, RefreshCw, Save, ShieldCheck, Sun, Moon, SunMoon, Trash2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ACCESS_TOKEN_KEY, apiRequest, getAdminSnapshot, getLogs } from '../api';
@@ -7,6 +7,7 @@ import { useAuth } from '../auth';
 import { EmptyState, InlineNotice, LoadingState, MetricCard, PageHeading } from '../components/UI';
 import { buildAnalyticsReportHtml, downloadReportFile } from '../reports';
 import { formatPercentage } from '../format';
+import { useIncidentUpdates } from '../responderLive';
 
 const blankSnapshot: AdminSnapshot = { incidents: [], evacuees: [], centers: [], activePersonnel: 0, source: 'unavailable' };
 
@@ -15,10 +16,21 @@ export function AnalyticsView() {
   const [data, setData] = useState(blankSnapshot);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  useEffect(() => {
-    void getAdminSnapshot(user?.isSuperAdmin ? undefined : user?.adminCategory ?? null).then((snapshot) => { setData(snapshot); setError(snapshot.source === 'remote' ? '' : 'Some statistics are incomplete because one or more data sources are unavailable.'); }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Analytics could not be loaded.')).finally(() => setLoading(false));
-  }, [user?.id, user?.adminCategory, user?.isSuperAdmin]);
   const canSeeIncidents = !!user?.isSuperAdmin || user?.adminCategory === 'BCDRRMO';
+  const refresh = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    try {
+      const snapshot = await getAdminSnapshot(user?.isSuperAdmin ? undefined : user?.adminCategory ?? null);
+      setData(snapshot);
+      setError(snapshot.source === 'remote' ? '' : 'Some statistics are incomplete because one or more data sources are unavailable.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Analytics could not be loaded.');
+    } finally {
+      if (!quiet) setLoading(false);
+    }
+  }, [user?.id, user?.adminCategory, user?.isSuperAdmin]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  useIncidentUpdates(() => refresh(true), canSeeIncidents);
   const canSeeEvacuation = !!user?.isSuperAdmin || user?.adminCategory === 'CSWD';
   const hasScope = !!user?.isSuperAdmin || Boolean(user?.adminCategory);
   const week = useMemo(() => Array.from({ length: 7 }, (_, offset) => {

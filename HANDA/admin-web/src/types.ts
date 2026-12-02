@@ -36,6 +36,8 @@ export interface IncidentRecord {
   responseOrganizations?: string;
   responseEtaMinutes?: number | null;
   responseNotes?: string;
+  photoCount?: number;
+  responsePhotoCount?: number;
   photoUris?: string[];
   responsePhotoUris?: string[];
   reporterName?: string;
@@ -48,6 +50,11 @@ export interface IncidentStatusEvent {
   status: string;
   at: string;
   actorName?: string;
+}
+
+export interface IncidentPhotos {
+  photoUris: string[];
+  responsePhotoUris: string[];
 }
 
 export interface EvacueeRecord {
