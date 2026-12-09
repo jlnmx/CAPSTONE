@@ -1,8 +1,8 @@
 import { ThemeAwareView, ThemeAwareSafeAreaView, ThemeAwareScrollView, ThemeAwarePressable } from '@components/ThemeAware';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ThemedText as Text } from '@components/ThemedText';
 import AppBackArrow from '@components/AppBackArrow';
 import { AnimatedPressable } from '@components/Buttons';
@@ -20,12 +20,42 @@ const GREEN = '#D45B92';
 
 export default function ResidentMapScreen() {
   const { palette } = useTheme();
+  const router = useRouter();
+  const {
+    navigationCenterName,
+    navigationLatitude,
+    navigationLongitude,
+  } = useLocalSearchParams<{
+    navigationCenterName?: string;
+    navigationLatitude?: string;
+    navigationLongitude?: string;
+  }>();
   const [centers, setCenters] = useState<MapEvacuationCenter[]>([]);
   const [incidents, setIncidents] = useState<MapIncidentPoint[]>([]);
   const [selectedCenter, setSelectedCenter] = useState<MapEvacuationCenter | null>(null);
   const [navigationTarget, setNavigationTarget] = useState<MapNavigationTarget | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!navigationCenterName || !navigationLatitude || !navigationLongitude) return;
+    const latitude = Number(navigationLatitude);
+    const longitude = Number(navigationLongitude);
+    if (
+      !Number.isFinite(latitude)
+      || !Number.isFinite(longitude)
+      || latitude < -90
+      || latitude > 90
+      || longitude < -180
+      || longitude > 180
+    ) return;
+    setNavigationTarget({ title: navigationCenterName, latitude, longitude });
+    router.setParams({
+      navigationCenterName: undefined,
+      navigationLatitude: undefined,
+      navigationLongitude: undefined,
+    });
+  }, [navigationCenterName, navigationLatitude, navigationLongitude, router]);
 
   const loadMapData = useCallback(async () => {
     const [centerResult, incidentResult] = await Promise.allSettled([

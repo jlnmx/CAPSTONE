@@ -306,7 +306,7 @@ export default function UsersView() {
       <div className="modal-actions form-field-wide"><button type="button" className="button-secondary" onClick={closeForm}>Cancel</button><button type="submit" className="button-primary" disabled={saving}>{saving && <span className="button-spinner" />}{editing ? 'Save changes' : 'Create account'}</button></div>
     </form></section></div>, document.body)}
 
-    {selectedUser && <div className="modal-backdrop user-overview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedUser(null); }}><section className="modal-card user-overview-modal" role="dialog" aria-modal="true" aria-labelledby="user-overview-title">
+    {selectedUser && createPortal(<div className="modal-backdrop user-overview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedUser(null); }}><section className="modal-card user-overview-modal" role="dialog" aria-modal="true" aria-labelledby="user-overview-title">
       <div className="user-overview-heading">
         <div className="user-overview-identity">
           <span className="user-overview-avatar">{selectedUser.profilePicture ? <img src={selectedUser.profilePicture} alt="" /> : selectedUser.name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
@@ -351,7 +351,7 @@ export default function UsersView() {
         </section>}
       </div>
       <div className="user-overview-actions"><button className="button-secondary" onClick={() => setSelectedUser(null)}>Close</button><button className="button-primary" onClick={() => { const userToEdit = selectedUser; setSelectedUser(null); openEdit(userToEdit); }} disabled={!!selectedUser.isSuperAdmin && selectedUser.id !== activeUser?.id}><Pencil size={15} /> Edit account</button></div>
-    </section></div>}
+    </section></div>, document.body)}
 
     {reviewTarget && <div className="modal-backdrop"><section className="modal-card responder-review-modal" role="dialog" aria-modal="true" aria-labelledby="responder-review-title">
       <div className="modal-heading"><div><p className="eyebrow">RESPONDER APPLICATION</p><h2 id="responder-review-title">Review ID &amp; face photo</h2><p className="modal-copy">{reviewTarget.name} · {reviewTarget.email}</p></div><button className="icon-button" onClick={() => setReviewTarget(null)} aria-label="Close review">×</button></div>

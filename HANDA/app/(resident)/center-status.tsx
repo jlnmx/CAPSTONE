@@ -4,7 +4,7 @@ import { ActivityIndicator, Modal, Pressable, RefreshControl, SafeAreaView, Scro
 import { ThemedText as Text } from '@components/ThemedText';
 import { AnimatedPressable as TouchableOpacity } from '@components/Buttons';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Colors } from '@constants/colors';
 import { authenticatedFetch } from '@services/apiClient';
 import { useEvacuationCenterFeed } from '@hooks/useRealtime';
@@ -25,6 +25,8 @@ type EvacuationCenter = {
   current_occupancy: number;
   status: 'available' | 'limited' | 'full' | 'closed';
   updated_at: string;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 type CenterFilter = 'all' | 'available' | 'limited' | 'full' | 'closed';
@@ -40,6 +42,7 @@ const CENTER_FILTERS: { key: CenterFilter; label: string }[] = [
 
 export default function CenterStatusScreen() {
   const { palette, resolvedTheme } = useTheme();
+  const router = useRouter();
   const darkCardStyle = resolvedTheme === 'dark' ? { backgroundColor: palette.surface, borderColor: palette.border } : undefined;
   const [centers, setCenters] = useState<EvacuationCenter[]>([]);
   const [selectedCenter, setSelectedCenter] = useState<EvacuationCenter | null>(null);
@@ -179,7 +182,24 @@ export default function CenterStatusScreen() {
           </ThemeAwareView>
         ) : (
           <ThemeAwareView style={styles.list}>
-            {visibleCenters.map((center, index) => <CenterCard key={center.id} center={center} index={index} onDetails={() => setSelectedCenter(center)} />)}
+            {visibleCenters.map((center, index) => <CenterCard
+              key={center.id}
+              center={center}
+              index={index}
+              onDetails={() => setSelectedCenter(center)}
+              onNavigate={() => {
+                const coordinates = getCenterCoordinates(center);
+                if (!coordinates) return;
+                router.push({
+                  pathname: '/(resident)/map',
+                  params: {
+                    navigationCenterName: center.name,
+                    navigationLatitude: String(coordinates.latitude),
+                    navigationLongitude: String(coordinates.longitude),
+                  },
+                });
+              }}
+            />)}
           </ThemeAwareView>
         )}
         {!!error && centers.length > 0 && <Text style={styles.staleMessage}>{error} Showing the last loaded records.</Text>}
@@ -206,7 +226,7 @@ export default function CenterStatusScreen() {
   );
 }
 
-function CenterCard({ center, index, onDetails }: { center: EvacuationCenter; index: number; onDetails: () => void }) {
+function CenterCard({ center, index, onDetails, onNavigate }: { center: EvacuationCenter; index: number; onDetails: () => void; onNavigate: () => void }) {
   const { palette, resolvedTheme } = useTheme();
   const darkCardStyle = resolvedTheme === 'dark' ? { backgroundColor: palette.surface, borderColor: palette.border } : undefined;
   const capacity = safeCapacity(center);
@@ -222,6 +242,7 @@ function CenterCard({ center, index, onDetails }: { center: EvacuationCenter; in
         ? { fg: '#5F6870', bg: '#E9EDF0', accent: '#7A8791' }
         : { fg: '#A33A3A', bg: '#F8E1E1', accent: '#CF5A5A' };
   const statusLabel = statusKey === 'limited' ? 'Limited' : statusKey.charAt(0).toUpperCase() + statusKey.slice(1);
+  const canNavigate = getCenterCoordinates(center) !== null;
 
   return (
     <Animated.View entering={FadeInDown.delay(Math.min(index, 6) * 55).duration(360)} style={[styles.card, darkCardStyle]}>
@@ -245,10 +266,22 @@ function CenterCard({ center, index, onDetails }: { center: EvacuationCenter; in
           <ThemeAwareView style={styles.statBox}><Text style={styles.statNumber}>{Math.round(percentage)}%</Text><Text style={styles.statCaption}>Full</Text></ThemeAwareView>
         </ThemeAwareView>
         <ThemeAwareView style={styles.progressTrack}><ThemeAwareView style={[styles.progressFill, { width: `${percentage}%`, backgroundColor: tone.accent }]} /></ThemeAwareView>
-        <ThemeAwareTouchableOpacity style={styles.detailsButton} onPress={onDetails} accessibilityRole="button" accessibilityLabel={`View details for ${center.name}`}>
-          <Text style={styles.detailsText}>View Details</Text>
-          <MaterialCommunityIcons name="chevron-right" size={16} color={Colors.white} />
-        </ThemeAwareTouchableOpacity>
+        <ThemeAwareView style={styles.cardActions}>
+          <ThemeAwareTouchableOpacity style={[styles.detailsButton, styles.cardAction]} onPress={onDetails} accessibilityRole="button" accessibilityLabel={`View details for ${center.name}`}>
+            <Text style={styles.detailsText}>View Details</Text>
+            <MaterialCommunityIcons name="chevron-right" size={16} color={Colors.white} />
+          </ThemeAwareTouchableOpacity>
+          <ThemeAwareTouchableOpacity
+            style={[styles.navigateButton, styles.cardAction, !canNavigate && styles.navigateButtonDisabled]}
+            onPress={onNavigate}
+            disabled={!canNavigate}
+            accessibilityRole="button"
+            accessibilityLabel={canNavigate ? `Navigate to ${center.name}` : `Navigation unavailable for ${center.name}; no map location is available`}
+          >
+            <MaterialCommunityIcons name={canNavigate ? 'navigation-variant' : 'map-marker-off-outline'} size={16} color={canNavigate ? GREEN : Colors.textMuted} />
+            <Text style={[styles.navigateText, !canNavigate && styles.navigateTextDisabled]}>{canNavigate ? 'Navigate' : 'No map pin'}</Text>
+          </ThemeAwareTouchableOpacity>
+        </ThemeAwareView>
       </ThemeAwareView>
     </Animated.View>
   );
@@ -260,6 +293,21 @@ function CenterDetail({ icon, label, value }: { icon: React.ComponentProps<typeo
 
 function safeCapacity(center: EvacuationCenter) {
   return Math.max(0, Number(center.capacity) || 0);
+}
+
+function getCenterCoordinates(center: EvacuationCenter) {
+  if (center.latitude == null || center.longitude == null) return null;
+  const latitude = Number(center.latitude);
+  const longitude = Number(center.longitude);
+  if (
+    !Number.isFinite(latitude)
+    || !Number.isFinite(longitude)
+    || latitude < -90
+    || latitude > 90
+    || longitude < -180
+    || longitude > 180
+  ) return null;
+  return { latitude, longitude };
 }
 
 function safeOccupancy(center: EvacuationCenter) {
@@ -360,8 +408,14 @@ const styles = StyleSheet.create({
   statDivider: { width: 1, height: 26, backgroundColor: '#DCE6DC' },
   progressTrack: { height: 7, marginTop: 10, overflow: 'hidden', borderRadius: 4, backgroundColor: '#E6ECE6' },
   progressFill: { height: '100%', borderRadius: 4 },
-  detailsButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, marginTop: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: GREEN },
+  cardActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  cardAction: { flex: 1, marginTop: 0 },
+  detailsButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, paddingVertical: 9, borderRadius: 12, backgroundColor: GREEN },
   detailsText: { color: Colors.white, fontFamily: AppBoldFontFamily, fontSize: 11 },
+  navigateButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 9, borderWidth: 1, borderColor: GREEN, borderRadius: 12, backgroundColor: '#FFF1F6' },
+  navigateButtonDisabled: { borderColor: '#DCE6DC', backgroundColor: '#F4F8F4' },
+  navigateText: { color: GREEN, fontFamily: AppBoldFontFamily, fontSize: 11 },
+  navigateTextDisabled: { color: Colors.textMuted },
   state: { minHeight: 220, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, gap: 10 },
   stateText: { color: Colors.textMuted, fontFamily: AppFontFamily, fontSize: 12 },
   errorText: { color: '#A34545', fontFamily: AppMediumFontFamily, fontSize: 12, textAlign: 'center' },
