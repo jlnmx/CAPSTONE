@@ -121,6 +121,7 @@ export interface EvacuationRegistrationMemberRecord {
 export interface EvacuationRegistrationRecord {
   id: string;
   center_id: string;
+  verification_code: string | null;
   status: 'registered' | 'checked_in' | 'evacuated' | 'released';
   registered_at: string;
   checked_in_at: string | null;

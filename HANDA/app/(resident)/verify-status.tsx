@@ -15,6 +15,7 @@ const GREEN = '#D45B92';
 type EvacuationStatus = {
   resident: { id: string; name: string; status: string };
   registrationId: string | null;
+  verificationCode: string | null;
   status: string;
   center: { id: string; name: string; location: string } | null;
   registeredAt: string | null;
@@ -112,6 +113,7 @@ export default function VerifyStatusScreen() {
                 <InfoRow icon="account-group-outline" label="HOUSEHOLD" value={`${Math.max(1, status.householdCount)} ${status.householdCount === 1 ? 'person' : 'people'}`} palette={palette} />
                 <InfoRow icon="calendar-clock-outline" label="RECORDED" value={formatDate(status.registeredAt)} palette={palette} />
                 {status.checkedInAt && <InfoRow icon="check-circle-outline" label="CHECKED IN" value={`${formatDate(status.checkedInAt)}${status.checkedInBy ? ` · ${status.checkedInBy}` : ''}`} palette={palette} />}
+                {status.verificationCode && <InfoRow icon="qrcode-scan" label="HOUSEHOLD VERIFICATION CODE" value={`${status.verificationCode} · Show this to evacuation personnel`} palette={palette} />}
               </ThemeAwareView>
             </Reveal>
 

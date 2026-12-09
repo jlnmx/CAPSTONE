@@ -238,7 +238,7 @@ ALTER TABLE evacuation_centers ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFA
 
 CREATE TABLE IF NOT EXISTS evacuation_registrations (
   id TEXT PRIMARY KEY,
-  resident_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  resident_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   center_id TEXT NOT NULL REFERENCES evacuation_centers(id) ON DELETE RESTRICT,
   first_name TEXT NOT NULL DEFAULT '',
   middle_name TEXT,
@@ -248,6 +248,7 @@ CREATE TABLE IF NOT EXISTS evacuation_registrations (
   contact_number TEXT NOT NULL DEFAULT '',
   address TEXT NOT NULL DEFAULT '',
   household_size INTEGER NOT NULL DEFAULT 1,
+  verification_code TEXT,
   status TEXT NOT NULL DEFAULT 'registered' CHECK (status IN ('registered', 'checked_in', 'evacuated', 'released')),
   registered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   checked_in_at TIMESTAMPTZ,
@@ -263,7 +264,12 @@ ALTER TABLE evacuation_registrations ADD COLUMN IF NOT EXISTS sex TEXT NOT NULL 
 ALTER TABLE evacuation_registrations ADD COLUMN IF NOT EXISTS contact_number TEXT NOT NULL DEFAULT '';
 ALTER TABLE evacuation_registrations ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
 ALTER TABLE evacuation_registrations ADD COLUMN IF NOT EXISTS household_size INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE evacuation_registrations ALTER COLUMN resident_user_id DROP NOT NULL;
+ALTER TABLE evacuation_registrations ADD COLUMN IF NOT EXISTS verification_code TEXT;
 
+CREATE UNIQUE INDEX IF NOT EXISTS evacuation_registrations_verification_code_idx
+  ON evacuation_registrations (verification_code)
+  WHERE verification_code IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS evacuation_registrations_one_active_per_resident_idx
   ON evacuation_registrations (resident_user_id)
   WHERE status <> 'released';

@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from app import main
 from app.auth import CurrentUser
-from app.schemas import IncidentDispatch, IncidentResponsePhotoCreate, IncidentStatusUpdate, UserRegistration
+from app.schemas import IncidentCreate, IncidentDispatch, IncidentResponsePhotoCreate, IncidentStatusUpdate, ResponderPresenceUpdate, UserRegistration
 
 RESPONDER = {
     "firstName": "Ana",
@@ -203,6 +203,131 @@ class IncidentDispatchTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
         connection.execute.assert_called_once()
         connection.commit.assert_not_called()
+
+    def test_sos_dispatch_assigns_only_responders_inside_five_kilometers(self):
+        connection = MagicMock()
+        connection.execute.return_value.fetchall.return_value = [
+            {
+                "id": "near-responder",
+                "name": "Ana Santos",
+                "responder_organization": "BFP",
+                "responder_barangay": None,
+                "mobile_number": "09170000001",
+                "sms_alerts_enabled": True,
+                "latitude": 14.30365,
+                "longitude": 121.0781,
+                "accuracy": 8,
+            },
+            {
+                "id": "far-responder",
+                "name": "Ben Cruz",
+                "responder_organization": "PNP",
+                "responder_barangay": None,
+                "mobile_number": "09170000002",
+                "sms_alerts_enabled": True,
+                "latitude": 14.4,
+                "longitude": 121.0781,
+                "accuracy": 8,
+            },
+        ]
+        incident = IncidentCreate(
+            id="incident-sos",
+            type="SOS - Fire",
+            description="Immediate assistance required.",
+            severity="critical",
+            location="Biñan",
+            latitude=14.3036,
+            longitude=121.0781,
+        )
+
+        with patch("app.main.enqueue_dispatch"):
+            responders = main.dispatch_sos_to_nearby_responders(connection, incident, "incident-sos")
+
+        self.assertEqual([responder["id"] for responder in responders], ["near-responder"])
+        cursor = connection.cursor.return_value.__enter__.return_value
+        self.assertEqual(cursor.executemany.call_args.args[1], [("incident-sos", "near-responder")])
+        self.assertTrue(any("SET status = 'acknowledged'" in call.args[0] for call in connection.execute.call_args_list))
+
+    def test_sos_without_gps_does_not_dispatch_outside_a_known_radius(self):
+        connection = MagicMock()
+        incident = IncidentCreate(
+            id="incident-sos",
+            type="SOS - Medical",
+            description="Immediate assistance required.",
+            severity="critical",
+            location="Location unavailable",
+        )
+
+        responders = main.dispatch_sos_to_nearby_responders(connection, incident, "incident-sos")
+
+        self.assertEqual(responders, [])
+        connection.execute.assert_not_called()
+
+    def test_responder_arrival_requires_accurate_location_within_ten_meters(self):
+        connection = MagicMock()
+        connection.execute.return_value.fetchall.return_value = [{
+            "id": "incident-1",
+            "latitude": 14.3036,
+            "longitude": 121.0781,
+        }]
+        connection.execute.return_value.fetchone.return_value = {"id": "incident-1"}
+
+        arrived = main.auto_mark_responder_arrivals(connection, "responder-1", 14.30365, 121.0781, 8)
+
+        self.assertEqual(arrived, ["incident-1"])
+        update_call = next(call for call in connection.execute.call_args_list if "SET status = 'in_progress'" in call.args[0])
+        self.assertIn("arrival_latitude", update_call.args[0])
+        self.assertEqual(update_call.args[1], (14.30365, 121.0781, "responder-1", "incident-1"))
+
+    def test_responder_arrival_ignores_inaccurate_gps(self):
+        connection = MagicMock()
+
+        arrived = main.auto_mark_responder_arrivals(connection, "responder-1", 14.3036, 121.0781, 10.1)
+
+        self.assertEqual(arrived, [])
+        connection.execute.assert_not_called()
+
+    @patch("app.main.auto_mark_responder_arrivals")
+    def test_presence_updates_trigger_automatic_arrival_checks(self, mark_arrivals):
+        connection = MagicMock()
+        connection.execute.return_value.fetchone.return_value = {"responder_id": "responder-1"}
+        responder = CurrentUser("responder-1", "r@example.com", "Responder", "responder", 0)
+        update = ResponderPresenceUpdate(latitude=14.3036, longitude=121.0781, accuracy=7)
+
+        main.update_responder_presence(update, connection, responder)
+
+        mark_arrivals.assert_called_once_with(connection, responder.id, 14.3036, 121.0781, 7)
+        connection.commit.assert_called_once()
+
+    @patch("app.main.notify_responders_of_new_incident_sms")
+    @patch("app.main.notify_residents_of_new_incident")
+    @patch("app.main.notify_responders_of_new_incident")
+    @patch("app.main.dispatch_sos_to_nearby_responders", return_value=[{"id": "responder-1"}])
+    def test_new_sos_auto_acknowledges_and_uses_dispatch_instead_of_admin_queue(
+        self, dispatch_sos, notify_responders, _notify_residents, _notify_sms
+    ):
+        connection = MagicMock()
+        connection.execute.return_value.fetchone.return_value = None
+        incident = IncidentCreate(
+            id="incident-sos",
+            type="SOS - Medical",
+            description="Immediate assistance required.",
+            severity="critical",
+            location="Biñan",
+            latitude=14.3036,
+            longitude=121.0781,
+        )
+
+        result = main.create_incident(
+            incident,
+            connection,
+            CurrentUser("resident-1", "resident@example.com", "Resident", "resident", 0),
+        )
+
+        self.assertEqual(result["status"], "acknowledged")
+        dispatch_sos.assert_called_once_with(connection, incident, "incident-sos")
+        notify_responders.assert_not_called()
+        connection.commit.assert_called_once()
 
     def test_dispatch_saves_assignment_and_notifies_selected_responder(self):
         connection = MagicMock()
@@ -442,6 +567,7 @@ class ResidentNotificationTests(unittest.TestCase):
     def test_critical_incident_notifies_active_responders(self):
         connection = MagicMock()
         connection.execute.return_value.fetchone.return_value = None
+        connection.execute.return_value.fetchall.return_value = []
         incident = main.IncidentCreate(
             id="sos-1",
             type="SOS - Medical",

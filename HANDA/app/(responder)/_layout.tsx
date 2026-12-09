@@ -92,7 +92,7 @@ function ResponderPresenceHeartbeat({ locationPermissionGranted }: { locationPer
 
     if (locationPermissionGranted) {
       void Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.Balanced, timeInterval: 5000, distanceInterval: 10 },
+        { accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 5 },
         (position) => {
           const { latitude, longitude, accuracy } = position.coords;
           const coordinates = { latitude, longitude };

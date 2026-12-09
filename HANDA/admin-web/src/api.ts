@@ -278,7 +278,7 @@ export function updateCenter(id: string, input: Omit<CenterRecord, 'id' | 'curre
 }
 
 export function createEvacuationRegistration(input: EvacuationRegistrationInput) {
-  return apiRequest<{ id: string; status: string; centerId: string; residentUserId: string | null }>('/api/v1/evacuation-registrations', {
+  return apiRequest<{ id: string; status: string; centerId: string; residentUserId: string | null; verificationCode: string }>('/api/v1/evacuation-registrations', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   });
 }

@@ -5,10 +5,19 @@ import { ThemedText as Text } from '@components/ThemedText';
 import { Colors } from '@constants/colors';
 import AppBackArrow from '@components/AppBackArrow';
 import ResponderLiveMap from '@components/ResponderLiveMap';
+import { useLocalSearchParams } from 'expo-router';
+import type { MapNavigationTarget } from '@components/MapNavigation.types';
 
 const GREEN = '#D45B92';
 
 export default function MapScreen() {
+  const params = useLocalSearchParams<{ incidentLatitude?: string; incidentLongitude?: string; incidentTitle?: string }>();
+  const latitude = Number(params.incidentLatitude);
+  const longitude = Number(params.incidentLongitude);
+  const navigationTarget: MapNavigationTarget | null = Number.isFinite(latitude) && Number.isFinite(longitude)
+    ? { latitude, longitude, title: params.incidentTitle || 'Incident' }
+    : null;
+
   return (
     <ThemeAwareSafeAreaView style={styles.safeArea}>
       <ThemeAwareView style={styles.content}>
@@ -17,7 +26,7 @@ export default function MapScreen() {
           <ThemeAwareView style={styles.headerCopy}><Text style={styles.headerTitle}>MAP</Text><Text style={styles.headerSubtitle}>Biñan City, Laguna</Text></ThemeAwareView>
         </ThemeAwareView>
         <ThemeAwareView style={styles.webMap}>
-          <ResponderLiveMap />
+          <ResponderLiveMap initialNavigationTarget={navigationTarget} />
         </ThemeAwareView>
       </ThemeAwareView>
     </ThemeAwareSafeAreaView>

@@ -80,6 +80,7 @@ class DatabaseDependencyTests(unittest.TestCase):
         registration_query = MagicMock()
         registration_query.fetchone.return_value = {
             "id": "registration-1",
+            "verification_code": "123456789",
             "status": "registered",
             "registered_at": None,
             "checked_in_at": None,
@@ -105,9 +106,11 @@ class DatabaseDependencyTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "registered")
         self.assertEqual(result["center"]["name"], "Community Hall")
-        self.assertIn("SELECT registration.id, registration.status", connection.execute.call_args_list[0].args[0])
+        self.assertEqual(result["verificationCode"], "123456789")
+        self.assertIn("SELECT registration.id, registration.verification_code", connection.execute.call_args_list[0].args[0])
 
-    def test_admin_can_create_walk_in_household_and_update_occupancy(self):
+    @patch("app.main.create_evacuation_verification_code", return_value="123456789")
+    def test_admin_can_create_walk_in_household_and_update_occupancy(self, _verification_code):
         connection = MagicMock()
         connection.execute.return_value.fetchone.return_value = {
             "id": "center-1", "name": "Community Hall", "capacity": 100,
@@ -129,6 +132,7 @@ class DatabaseDependencyTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "evacuated")
         self.assertIsNone(result["residentUserId"])
+        self.assertEqual(result["verificationCode"], "123456789")
         registration_insert = next(call for call in connection.execute.call_args_list if "INSERT INTO evacuation_registrations" in call.args[0])
         self.assertIsNone(registration_insert.args[1][1])
         self.assertEqual(registration_insert.args[1][-1], "evacuated")
@@ -137,8 +141,9 @@ class DatabaseDependencyTests(unittest.TestCase):
         self.assertTrue(any("INSERT INTO evacuation_household_members" in call.args[0] for call in connection.execute.call_args_list))
         connection.commit.assert_called_once()
 
+    @patch("app.main.create_evacuation_verification_code", return_value="123456789")
     @patch("app.main.enqueue_evacuation_status")
-    def test_admin_can_link_household_to_resident_and_notify_them(self, enqueue_status):
+    def test_admin_can_link_household_to_resident_and_notify_them(self, enqueue_status, _verification_code):
         connection = MagicMock()
         query_results = [
             {"id": "resident-1", "name": "Alex Rivera"},
@@ -161,6 +166,7 @@ class DatabaseDependencyTests(unittest.TestCase):
         result = create_evacuation_registration(registration, connection, MagicMock(id="admin-1"))
 
         self.assertEqual(result["residentUserId"], "resident-1")
+        self.assertEqual(result["verificationCode"], "123456789")
         resident_lookup = connection.execute.call_args_list[0].args[0]
         self.assertIn("role = 'Resident'", resident_lookup)
         self.assertEqual(result["status"], "evacuated")

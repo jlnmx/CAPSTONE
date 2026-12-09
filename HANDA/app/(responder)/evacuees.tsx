@@ -19,6 +19,7 @@ type CenterOption = { key: string; label: string; location: string; count: numbe
 
 type CenterRegistration = {
   id: string;
+  verification_code: string | null;
   status: EvacuationStatus;
   registered_at: string;
   resident_name: string;
@@ -119,6 +120,7 @@ export default function EvacueesScreen() {
         const searchable = [
           getRegistrationName(registration),
           registration.resident_name,
+          registration.verification_code ?? '',
           registration.contact_number,
           registration.address,
           registration.center_name,
@@ -188,7 +190,7 @@ export default function EvacueesScreen() {
           <ThemeAwareTextInput
             value={search}
             onChangeText={setSearch}
-            placeholder="Search people, contact, address, center..."
+            placeholder="Search verification code, people, contact, center..."
             placeholderTextColor={Colors.textMuted}
             style={styles.searchInput}
             returnKeyType="search"
@@ -317,6 +319,14 @@ function RegistrationRow({ registration, expanded, updating, onPress, onStatusCh
       <Detail label="Contact" value={registration.contact_number} />
       <Detail label="Address" value={registration.address} />
       <Detail label="Center location" value={registration.center_location} />
+      {registration.verification_code && <ThemeAwareView style={styles.verificationCode}>
+        <MaterialCommunityIcons name="shield-key-outline" size={18} color={GREEN} />
+        <ThemeAwareView style={styles.verificationCopy}>
+          <Text style={styles.verificationLabel}>HOUSEHOLD VERIFICATION CODE</Text>
+          <Text style={styles.verificationValue}>{registration.verification_code}</Text>
+          <Text style={styles.memberRelation}>Match this code and confirm the registered household members.</Text>
+        </ThemeAwareView>
+      </ThemeAwareView>}
       <Text style={[styles.panelTitle, styles.householdHeading]}>Household members <Text style={styles.memberCount}>{registration.members.length}</Text></Text>
       {registration.members.length === 0 ? <Text style={styles.memberRelation}>No additional household members.</Text> : registration.members.map((member) => <ThemeAwareView style={styles.member} key={member.id}>
         <ThemeAwareView style={styles.memberIcon}><MaterialCommunityIcons name="account-outline" size={16} color={GREEN} /></ThemeAwareView>
@@ -385,6 +395,10 @@ const styles = StyleSheet.create({
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 5 },
   detailLabel: { color: Colors.textMuted, fontFamily: kitFonts.medium, fontSize: 10 },
   detailValue: { flex: 1, color: Colors.text, fontFamily: kitFonts.semibold, fontSize: 10, textAlign: 'right' },
+  verificationCode: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 11, marginTop: 10, borderWidth: 1, borderColor: '#F1C7D9', borderRadius: 13, backgroundColor: '#FFF1F6' },
+  verificationCopy: { flex: 1 },
+  verificationLabel: { color: GREEN, fontFamily: kitFonts.bold, fontSize: 9, letterSpacing: 0.6 },
+  verificationValue: { color: Colors.text, fontFamily: kitFonts.heading, fontSize: 20, letterSpacing: 3, marginTop: 3 },
   householdHeading: { marginTop: 13 },
   memberCount: { color: GREEN, fontFamily: kitFonts.bold, fontSize: 10 },
   member: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 7, borderTopWidth: 1, borderTopColor: Colors.border },

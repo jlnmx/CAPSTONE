@@ -27,7 +27,7 @@ const MAPS_API_KEY = Platform.OS === 'ios'
   : process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY ?? '';
 const EMPTY_DATA: ResponderDataSnapshot = { incidents: [], evacuees: [], registeredEvacuees: 0, disasters: [], centers: [], unavailableSources: [] };
 
-export default function ResponderLiveMap() {
+export default function ResponderLiveMap({ initialNavigationTarget = null }: { initialNavigationTarget?: MapNavigationTarget | null }) {
   const { user } = useAuth();
   const mapRef = useRef<MapView>(null);
   const [data, setData] = useState(EMPTY_DATA);
@@ -42,6 +42,9 @@ export default function ResponderLiveMap() {
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const isOnline = useMapConnectivity();
   const { responders } = useResponderLive();
+  useEffect(() => {
+    if (initialNavigationTarget) setNavigationTarget(initialNavigationTarget);
+  }, [initialNavigationTarget]);
   const activeIncidents = useMemo(
     () => data.incidents.filter((incident) => isActiveIncidentStatus(incident.status)),
     [data.incidents],

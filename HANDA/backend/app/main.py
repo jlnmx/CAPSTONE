@@ -42,6 +42,9 @@ from .weather import get_google_weather_snapshot
 from .weather_alerts import WEATHER_ALERT_POLL_SECONDS, process_weather_alerts
 
 logger = logging.getLogger(__name__)
+SOS_AUTO_DISPATCH_RADIUS_METERS = 5_000
+INCIDENT_ARRIVAL_RADIUS_METERS = 10
+INCIDENT_ARRIVAL_MAX_ACCURACY_METERS = 10
 
 
 def normalize_id(value: str | None, prefix: str) -> str:
@@ -50,6 +53,140 @@ def normalize_id(value: str | None, prefix: str) -> str:
 
 def timestamp(value: datetime | None) -> datetime:
     return value or datetime.now(UTC)
+
+
+def coordinate_distance_meters(first_latitude: float, first_longitude: float, second_latitude: float, second_longitude: float) -> float:
+    from math import asin, cos, radians, sin, sqrt
+
+    latitude_delta = radians(second_latitude - first_latitude)
+    longitude_delta = radians(second_longitude - first_longitude)
+    arc = sin(latitude_delta / 2) ** 2 + cos(radians(first_latitude)) * cos(radians(second_latitude)) * sin(longitude_delta / 2) ** 2
+    return 6_371_000 * 2 * asin(sqrt(arc))
+
+
+def is_sos_incident(incident: IncidentCreate) -> bool:
+    return incident.type.strip().casefold().startswith("sos - ")
+
+
+def dispatch_sos_to_nearby_responders(connection: psycopg.Connection, incident: IncidentCreate, incident_id: str) -> list[dict]:
+    if incident.latitude is None or incident.longitude is None:
+        return []
+    responders = connection.execute(
+        """
+        SELECT users.id, users.name, users.responder_organization, users.responder_barangay,
+               users.mobile_number, users.sms_alerts_enabled,
+               presence.latitude, presence.longitude, presence.accuracy
+        FROM responder_live_presence AS presence
+        JOIN users ON users.id = presence.responder_id
+        WHERE users.role = 'Responder' AND users.status = 'Active'
+          AND presence.last_seen > NOW() - INTERVAL '45 seconds'
+          AND (
+            presence.latitude IS NOT NULL AND presence.longitude IS NOT NULL
+            AND presence.location_updated_at > NOW() - INTERVAL '60 seconds'
+            AND (presence.accuracy IS NULL OR presence.accuracy <= 100)
+          )
+        """
+    ).fetchall()
+    responders = [
+        responder for responder in responders
+        if coordinate_distance_meters(
+            incident.latitude,
+            incident.longitude,
+            responder["latitude"],
+            responder["longitude"],
+        ) <= SOS_AUTO_DISPATCH_RADIUS_METERS
+    ]
+    if not responders:
+        return []
+
+    with connection.cursor() as cursor:
+        cursor.executemany(
+            """
+            INSERT INTO incident_responder_assignments (incident_id, responder_id, assigned_by, status, assigned_at)
+            VALUES (%s, %s, NULL, 'dispatched', NOW())
+            ON CONFLICT (incident_id, responder_id) DO UPDATE
+            SET status = 'dispatched', assigned_at = NOW()
+            """,
+            [(incident_id, responder["id"]) for responder in responders],
+        )
+    people = ", ".join(responder["name"] for responder in responders)
+    organizations = ", ".join(dict.fromkeys(
+        responder_organization_label(responder["responder_organization"], responder["responder_barangay"])
+        for responder in responders if responder["responder_organization"]
+    ))
+    connection.execute(
+        """
+        UPDATE incidents
+        SET status = 'acknowledged', response_people = %s,
+            response_organizations = %s, verified_by = %s, verified_at = NOW()
+        WHERE id = %s AND status = 'reported'
+        """,
+        (people, organizations, responders[0]["id"], incident_id),
+    )
+    connection.execute(
+        "INSERT INTO incident_status_events (id, incident_id, status, actor_id) VALUES (%s, %s, 'acknowledged', %s)",
+        (f"status-event-{uuid4()}", incident_id, responders[0]["id"]),
+    )
+    title = f"EMERGENCY SOS: {incident.type}"
+    message = f"You have been automatically dispatched to {incident.type} at {incident.location or 'the reported location'}. Open HANDA now."
+    for responder in responders:
+        connection.execute(
+            "INSERT INTO notifications (id, user_id, incident_id, title, message) VALUES (%s, %s, %s, %s, %s)",
+            (f"notification-{uuid4()}", responder["id"], incident_id, title, message),
+        )
+        enqueue_dispatch(connection, responder["id"], incident_id, title, message)
+    return responders
+
+
+def auto_mark_responder_arrivals(connection: psycopg.Connection, responder_id: str, latitude: float, longitude: float, accuracy: float | None) -> list[str]:
+    if accuracy is None or accuracy > INCIDENT_ARRIVAL_MAX_ACCURACY_METERS:
+        return []
+    incidents = connection.execute(
+        """
+        SELECT incidents.id, incidents.latitude, incidents.longitude
+        FROM incidents
+        JOIN incident_responder_assignments AS assignments
+          ON assignments.incident_id = incidents.id
+        WHERE assignments.responder_id = %s AND assignments.status = 'dispatched'
+          AND incidents.status = 'acknowledged'
+          AND incidents.latitude IS NOT NULL AND incidents.longitude IS NOT NULL
+        """,
+        (responder_id,),
+    ).fetchall()
+    arrived = []
+    for incident in incidents:
+        if coordinate_distance_meters(latitude, longitude, incident["latitude"], incident["longitude"]) > INCIDENT_ARRIVAL_RADIUS_METERS:
+            continue
+        row = connection.execute(
+            """
+            UPDATE incidents
+            SET status = 'in_progress', arrived_at = COALESCE(arrived_at, NOW()),
+                arrival_latitude = %s, arrival_longitude = %s,
+                verified_by = %s, verified_at = NOW()
+            WHERE id = %s AND status = 'acknowledged'
+            RETURNING id
+            """,
+            (latitude, longitude, responder_id, incident["id"]),
+        ).fetchone()
+        if not row:
+            continue
+        connection.execute(
+            "INSERT INTO incident_status_events (id, incident_id, status, actor_id) VALUES (%s, %s, 'in_progress', %s)",
+            (f"status-event-{uuid4()}", incident["id"], responder_id),
+        )
+        arrived.append(incident["id"])
+    return arrived
+
+
+def create_evacuation_verification_code(connection: psycopg.Connection) -> str:
+    for _ in range(10):
+        code = f"{secrets.randbelow(1_000_000_000):09d}"
+        if not connection.execute(
+            "SELECT 1 FROM evacuation_registrations WHERE verification_code = %s",
+            (code,),
+        ).fetchone():
+            return code
+    raise HTTPException(status_code=503, detail="A verification code could not be issued. Please retry.")
 
 
 def write_log(connection: psycopg.Connection, category: str, action: str, actor_id: str, entity_type: str, entity_id: str | None, details: str, status: str = "success") -> None:
@@ -461,6 +598,7 @@ def notify_responders_of_new_incident_sms(
     incident: IncidentCreate,
     incident_id: str,
     exclude_user_id: str | None = None,
+    responder_ids: list[str] | None = None,
 ) -> None:
     if not sms_delivery_configured(settings):
         logger.warning("New incident SMS alert skipped because SMS delivery is not configured.")
@@ -472,8 +610,9 @@ def notify_responders_of_new_incident_sms(
         WHERE role = 'Responder' AND status = 'Active'
           AND sms_alerts_enabled AND mobile_number IS NOT NULL AND mobile_number <> ''
           AND id <> COALESCE(%s, '')
+          AND (%s::text[] IS NULL OR id = ANY(%s))
         """,
-        (exclude_user_id,),
+        (exclude_user_id, responder_ids, responder_ids),
     ).fetchall()
     severity = "medium" if incident.severity == "moderity" else incident.severity
     title = f"{'EMERGENCY SOS' if severity == 'critical' else 'New incident'}: {incident.type}"
@@ -954,7 +1093,7 @@ def ensure_operational_schema() -> None:
             """
             CREATE TABLE IF NOT EXISTS evacuation_registrations (
               id TEXT PRIMARY KEY,
-              resident_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              resident_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
               center_id TEXT NOT NULL REFERENCES evacuation_centers(id) ON DELETE RESTRICT,
               first_name TEXT NOT NULL DEFAULT '',
               middle_name TEXT,
@@ -964,6 +1103,7 @@ def ensure_operational_schema() -> None:
               contact_number TEXT NOT NULL DEFAULT '',
               address TEXT NOT NULL DEFAULT '',
               household_size INTEGER NOT NULL DEFAULT 1,
+              verification_code TEXT,
               status TEXT NOT NULL DEFAULT 'registered' CHECK (status IN ('registered', 'checked_in', 'evacuated', 'released')),
               registered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
               checked_in_at TIMESTAMPTZ,
@@ -980,6 +1120,9 @@ def ensure_operational_schema() -> None:
         connection.execute("ALTER TABLE evacuation_registrations ADD COLUMN IF NOT EXISTS contact_number TEXT NOT NULL DEFAULT ''")
         connection.execute("ALTER TABLE evacuation_registrations ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT ''")
         connection.execute("ALTER TABLE evacuation_registrations ADD COLUMN IF NOT EXISTS household_size INTEGER NOT NULL DEFAULT 1")
+        connection.execute("ALTER TABLE evacuation_registrations ALTER COLUMN resident_user_id DROP NOT NULL")
+        connection.execute("ALTER TABLE evacuation_registrations ADD COLUMN IF NOT EXISTS verification_code TEXT")
+        connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS evacuation_registrations_verification_code_idx ON evacuation_registrations (verification_code) WHERE verification_code IS NOT NULL")
         connection.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS evacuation_registrations_one_active_per_resident_idx
@@ -1246,12 +1389,24 @@ def get_weather_forecast(_: CurrentUser = Depends(require_roles("resident", "res
 def create_incident(incident: IncidentCreate, connection: psycopg.Connection = Depends(get_connection), user: CurrentUser = Depends(require_roles_or_admin_categories(("BCDRRMO",), "resident", "responder"))):
     is_new = not incident.id or connection.execute("SELECT 1 FROM incidents WHERE id = %s", (incident.id,)).fetchone() is None
     result = write_incident(connection, incident, user.id if user.role == "resident" else None)
+    sos_responders = []
     if is_new:
-        notify_responders_of_new_incident(connection, incident, result["id"], user.id)
+        if is_sos_incident(incident):
+            sos_responders = dispatch_sos_to_nearby_responders(connection, incident, result["id"])
+            if sos_responders:
+                result["status"] = "acknowledged"
+        if not sos_responders:
+            notify_responders_of_new_incident(connection, incident, result["id"], user.id)
         notify_residents_of_new_incident(connection, incident, result["id"])
     connection.commit()
     if is_new:
-        notify_responders_of_new_incident_sms(connection, incident, result["id"], user.id)
+        notify_responders_of_new_incident_sms(
+            connection,
+            incident,
+            result["id"],
+            user.id,
+            [responder["id"] for responder in sos_responders] if sos_responders else None,
+        )
     return result
 
 
@@ -1264,6 +1419,9 @@ def create_evacuee(evacuee: EvacueeCreate, connection: psycopg.Connection = Depe
 def sync_batch(batch: SyncBatch, connection: psycopg.Connection = Depends(get_connection), user: CurrentUser = Depends(require_roles("resident", "responder"))):
     results = []
     for event in batch.events:
+        incident_payload = None
+        is_new = False
+        sos_responders = []
         try:
             with connection.transaction():
                 if event.entityType == "incident":
@@ -1271,19 +1429,25 @@ def sync_batch(batch: SyncBatch, connection: psycopg.Connection = Depends(get_co
                     is_new = not incident_payload.id or connection.execute("SELECT 1 FROM incidents WHERE id = %s", (incident_payload.id,)).fetchone() is None
                     result = write_incident(connection, incident_payload, user.id if user.role == "resident" else None)
                     if is_new:
-                        notify_responders_of_new_incident(connection, incident_payload, result["id"], user.id)
+                        if is_sos_incident(incident_payload):
+                            sos_responders = dispatch_sos_to_nearby_responders(connection, incident_payload, result["id"])
+                            if sos_responders:
+                                result["status"] = "acknowledged"
+                        if not sos_responders:
+                            notify_responders_of_new_incident(connection, incident_payload, result["id"], user.id)
                         notify_residents_of_new_incident(connection, incident_payload, result["id"])
                 elif event.entityType == "evacuation_registration":
                     raise HTTPException(status_code=403, detail="Evacuation registration is managed by City Social Welfare and Development.")
                 else:
                     result = write_evacuee(connection, EvacueeCreate.model_validate(event.payload))
                 write_log(connection, "sync", "upload", user.id, event.entityType, result["id"], f"Synchronized {event.entityType} from the user device.")
-            if event.entityType == "incident" and is_new:
+            if event.entityType == "incident" and is_new and incident_payload:
                 notify_responders_of_new_incident_sms(
                     connection,
                     incident_payload,
                     result["id"],
                     user.id,
+                    [responder["id"] for responder in sos_responders] if sos_responders else None,
                 )
             results.append(result)
         except (ValueError, psycopg.Error, HTTPException) as error:
@@ -1648,6 +1812,8 @@ def update_responder_presence(
             update.city, update.barangay, update.latitude,
         ),
     ).fetchone()
+    if update.latitude is not None and update.longitude is not None:
+        auto_mark_responder_arrivals(connection, user.id, update.latitude, update.longitude, update.accuracy)
     connection.commit()
     return row
 
@@ -2325,7 +2491,7 @@ def update_center_details(
 def resident_evacuation_status(connection: psycopg.Connection, resident: CurrentUser) -> dict:
     registration = connection.execute(
         """
-        SELECT registration.id, registration.status, registration.registered_at,
+        SELECT registration.id, registration.verification_code, registration.status, registration.registered_at,
              registration.checked_in_at, registration.first_name,
              registration.middle_name, registration.last_name, registration.age,
              registration.sex, registration.contact_number, registration.address,
@@ -2349,6 +2515,7 @@ def resident_evacuation_status(connection: psycopg.Connection, resident: Current
         return {
             "resident": {"id": resident.id, "name": resident.name, "status": "not_registered"},
             "registrationId": None,
+            "verificationCode": None,
             "status": "not_registered",
             "center": None,
             "registeredAt": None,
@@ -2367,6 +2534,7 @@ def resident_evacuation_status(connection: psycopg.Connection, resident: Current
     return {
         "resident": {"id": resident.id, "name": resident.name, "status": registration["status"]},
         "registrationId": registration["id"],
+        "verificationCode": registration.get("verification_code"),
         "status": registration["status"],
         "center": {
             "id": registration["center_id"],
@@ -2427,19 +2595,20 @@ def create_evacuation_registration(
         raise HTTPException(status_code=409, detail="This evacuation center is not accepting registrations.")
 
     registration_id = f"evac-registration-{uuid4()}"
+    verification_code = create_evacuation_verification_code(connection)
     connection.execute(
         """
         INSERT INTO evacuation_registrations
           (id, resident_user_id, center_id, first_name, middle_name, last_name, age, sex,
-           contact_number, address, household_size, status)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+           contact_number, address, household_size, verification_code, status)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             registration_id, registration.residentUserId, registration.centerId,
             registration.firstName.strip(), (registration.middleName or "").strip() or None,
             registration.lastName.strip(), registration.age, registration.sex,
             (registration.contactNumber or "").strip(), registration.address.strip(),
-            registration.householdSize, "evacuated",
+            registration.householdSize, verification_code, "evacuated",
         ),
     )
     updated_center = connection.execute(
@@ -2468,7 +2637,7 @@ def create_evacuation_registration(
         )
     connection.commit()
     notify_center_status_change(connection, center["status"], updated_center, registration.residentUserId)
-    return {"id": registration_id, "status": "evacuated", "centerId": registration.centerId, "residentUserId": registration.residentUserId}
+    return {"id": registration_id, "status": "evacuated", "centerId": registration.centerId, "residentUserId": registration.residentUserId, "verificationCode": verification_code}
 
 
 @app.get("/api/v1/evacuation-registrations")
@@ -2488,7 +2657,7 @@ def list_evacuation_registrations(
     where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
     registrations = connection.execute(
         f"""
-        SELECT registration.id, registration.status, registration.registered_at,
+        SELECT registration.id, registration.verification_code, registration.status, registration.registered_at,
              registration.checked_in_at, registration.first_name,
              registration.middle_name, registration.last_name, registration.age,
              registration.sex, registration.contact_number, registration.address,

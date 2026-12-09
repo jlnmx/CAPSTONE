@@ -104,7 +104,7 @@ export default function RecordsView({ mode }: { mode: 'all' | 'incidents' | 'eva
       </div>
       {loading ? <LoadingState label="Loading HANDA records" /> : tab === 'incidents' ? <IncidentTable rows={incidents} filtered={Boolean(query.trim() || period !== 'all')} /> : <EvacueeTable rows={evacuees} filtered={Boolean(query.trim() || period !== 'all')} />}
     </section>
-    {addEvacueeOpen && <AddEvacueeModal onClose={() => setAddEvacueeOpen(false)} onCreated={async () => { setAddEvacueeOpen(false); await refresh(); }} />}
+    {addEvacueeOpen && <AddEvacueeModal onClose={() => setAddEvacueeOpen(false)} onCreated={async () => { await refresh(); }} />}
   </div>;
 }
 
@@ -144,6 +144,7 @@ export function AddEvacueeModal({ onClose, onCreated, initialCenterId }: { onClo
   const [contactNumber, setContactNumber] = useState('');
   const [address, setAddress] = useState('');
   const [members, setMembers] = useState<HouseholdDraft[]>([]);
+  const [verificationReceipt, setVerificationReceipt] = useState<{ code: string; centerName: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -258,7 +259,11 @@ export function AddEvacueeModal({ onClose, onCreated, initialCenterId }: { onClo
           contactNumber: member.contactNumber.trim(),
         })),
       };
-      await createEvacuationRegistration(payload);
+      const created = await createEvacuationRegistration(payload);
+      setVerificationReceipt({
+        code: created.verificationCode,
+        centerName: centers.find((center) => center.id === created.centerId)?.name ?? 'the assigned evacuation center',
+      });
       await onCreated();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The household could not be added.');
@@ -269,8 +274,15 @@ export function AddEvacueeModal({ onClose, onCreated, initialCenterId }: { onClo
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
     <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="add-evacuee-title">
-      <div className="modal-heading"><div><p className="eyebrow">CENTER MANAGEMENT</p><h2 id="add-evacuee-title">Add evacuee household</h2></div><button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close">×</button></div>
-      {loadingOptions ? <div className="loading-state"><span className="loader" /><span>Loading centers and Resident accounts</span></div> : optionsError ? <InlineNotice tone="error">{optionsError}</InlineNotice> : <form className="form-grid" onSubmit={(event) => void submit(event)}>
+      <div className="modal-heading"><div><p className="eyebrow">CENTER MANAGEMENT</p><h2 id="add-evacuee-title">{verificationReceipt ? 'Household registered' : 'Add evacuee household'}</h2></div><button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close">×</button></div>
+      {verificationReceipt ? <div className="evacuation-verification-receipt">
+        <div className="attention-icon attention-green"><Check size={19} /></div>
+        <h3>Give this verification code to the household</h3>
+        <p>Personnel can search this code and compare the registered household roster at {verificationReceipt.centerName}.</p>
+        <strong className="evacuation-verification-code" aria-label={`Household verification code ${verificationReceipt.code}`}>{verificationReceipt.code}</strong>
+        <p className="cell-subtitle">The linked Resident can also find this code in HANDA under My evacuation status.</p>
+        <div className="modal-actions"><button type="button" className="button-primary" onClick={onClose}>Done</button></div>
+      </div> : loadingOptions ? <div className="loading-state"><span className="loader" /><span>Loading centers and Resident accounts</span></div> : optionsError ? <InlineNotice tone="error">{optionsError}</InlineNotice> : <form className="form-grid" onSubmit={(event) => void submit(event)}>
         {!centers.length && <div className="form-field-wide"><InlineNotice tone="error">There are no open evacuation centers with remaining capacity. Update a center before adding this household.</InlineNotice></div>}
         <div className="form-field form-field-wide"><span>Assign to center *</span>
           {centerId && <div className="picker-selection"><MapPin size={16} /><span><strong>{centers.find((center) => center.id === centerId)?.name}</strong><small>{Math.max(0, (centers.find((center) => center.id === centerId)?.capacity ?? 0) - (centers.find((center) => center.id === centerId)?.currentOccupancy ?? 0))} spaces currently available</small></span><Check size={16} /></div>}

@@ -25,7 +25,7 @@ const CENTER = { lat: 14.3036, lng: 121.0781 };
 const API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY ?? '';
 const EMPTY_DATA: ResponderDataSnapshot = { incidents: [], evacuees: [], registeredEvacuees: 0, disasters: [], centers: [], unavailableSources: [] };
 
-export default function ResponderLiveMap() {
+export default function ResponderLiveMap({ initialNavigationTarget = null }: { initialNavigationTarget?: MapNavigationTarget | null }) {
   const { user } = useAuth();
   const isOnline = useMapConnectivity();
   const mapElement = useRef<HTMLDivElement | null>(null);
@@ -43,6 +43,9 @@ export default function ResponderLiveMap() {
   const [mapReady, setMapReady] = useState(false);
   const [navigationTarget, setNavigationTarget] = useState<MapNavigationTarget | null>(null);
   const { responders } = useResponderLive();
+  useEffect(() => {
+    if (initialNavigationTarget) setNavigationTarget(initialNavigationTarget);
+  }, [initialNavigationTarget]);
   const activeIncidents = useMemo(
     () => data.incidents.filter((incident) => isActiveIncidentStatus(incident.status)),
     [data.incidents],

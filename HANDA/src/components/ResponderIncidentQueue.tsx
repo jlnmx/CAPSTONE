@@ -8,6 +8,7 @@ import * as Location from 'expo-location';
 import { ThemedText as Text } from '@components/ThemedText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AnimatedPressable } from '@components/Buttons';
+import { useRouter } from 'expo-router';
 import Avatar from '@components/Avatar';
 import { useAuth } from '@hooks/useAuth';
 import { useIncidentFeed } from '@hooks/useRealtime';
@@ -45,6 +46,7 @@ function formatReportedTime(value: string): string {
 
 export default function ResponderIncidentQueue() {
   const { user } = useAuth();
+  const router = useRouter();
   const [incidents, setIncidents] = useState<ResponderIncident[]>([]);
   const [reporters, setReporters] = useState<Record<string, IncidentReporterContact>>({});
   const [responders, setResponders] = useState<Record<string, IncidentResponderEntry[]>>({});
@@ -54,6 +56,8 @@ export default function ResponderIncidentQueue() {
   const [loadingPhotosIncidentId, setLoadingPhotosIncidentId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedIncident, setSelectedIncident] = useState<ResponderIncident | null>(null);
+  const [detailsIncident, setDetailsIncident] = useState<ResponderIncident | null>(null);
+  const [consentIncident, setConsentIncident] = useState<ResponderIncident | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<IncidentStatus>('acknowledged');
   const [responsePeople, setResponsePeople] = useState('');
   const [selectedOrganizations, setSelectedOrganizations] = useState<ResponderOrganization[]>([]);
@@ -180,6 +184,22 @@ export default function ResponderIncidentQueue() {
     }
   };
 
+  const navigateToIncident = (incident: ResponderIncident) => {
+    if (incident.latitude == null || incident.longitude == null) {
+      Alert.alert('Map location unavailable', 'This incident does not have GPS coordinates for navigation.');
+      return;
+    }
+    setDetailsIncident(null);
+    router.push({
+      pathname: '/(responder)/map',
+      params: {
+        incidentLatitude: String(incident.latitude),
+        incidentLongitude: String(incident.longitude),
+        incidentTitle: incident.type,
+      },
+    });
+  };
+
   const resolveAssignedIncident = async (incident: ResponderIncident) => {
     if (incident.status !== 'in_progress' || updatingId) return;
     setUpdatingId(incident.id);
@@ -299,6 +319,11 @@ export default function ResponderIncidentQueue() {
         </ThemeAwareView>
       </ThemeAwareView>
       <Text style={styles.description}>{incident.description}</Text>
+      {user?.role === 'responder' && <AnimatedPressable style={styles.detailsButton} onPress={() => setDetailsIncident(incident)} accessibilityRole="button" accessibilityLabel={`View full details and navigation for ${incident.type}`}>
+        <MaterialCommunityIcons name="text-box-search-outline" size={17} color={GREEN} />
+        <Text style={styles.photoToggleText}>View full details & navigation</Text>
+        <MaterialCommunityIcons name="chevron-right" size={18} color={GREEN} />
+      </AnimatedPressable>}
       <ProgressSteps status={incident.status} />
       {user?.role === 'responder' && reporters[incident.id] && <AnimatedPressable style={styles.contact} onPress={() => void Linking.openURL(`tel:${reporters[incident.id].mobileNumber.replace(/[\s()-]/g, '')}`)} accessibilityRole="link" accessibilityLabel={`Call ${reporters[incident.id].name}`}>
         <Avatar uri={reporters[incident.id].profilePicture} name={reporters[incident.id].name} size={28} />
@@ -313,7 +338,7 @@ export default function ResponderIncidentQueue() {
         {expandedPhotosIncidentId === incident.id && photosIncidentId === incident.id && incidentPhotos && incidentPhotos.photoUris.length > 0 && <><Text style={styles.photoLabel}>REPORTED PHOTOS</Text><PhotoGallery uris={incidentPhotos.photoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
         {expandedPhotosIncidentId === incident.id && photosIncidentId === incident.id && incidentPhotos && incidentPhotos.responsePhotoUris.length > 0 && <><Text style={styles.photoLabel}>RESPONDER SCENE PHOTOS</Text><PhotoGallery uris={incidentPhotos.responsePhotoUris} style={styles.photos} thumbnailStyle={styles.photo} /></>}
       </>}
-      {user?.role === 'responder' && (incident.status === 'acknowledged' || incident.status === 'in_progress') && <AnimatedPressable style={styles.photoButton} onPress={() => void takeScenePhoto(incident)} disabled={photoBusyId === incident.id} accessibilityRole="button" accessibilityLabel="Take a photo of the scene and send it to the command center">
+      {user?.role === 'responder' && (incident.status === 'acknowledged' || incident.status === 'in_progress') && <AnimatedPressable style={styles.photoButton} onPress={() => setConsentIncident(incident)} disabled={photoBusyId === incident.id} accessibilityRole="button" accessibilityLabel="Review scene photo consent before taking a photo">
         <MaterialCommunityIcons name="camera-outline" size={18} color={GREEN} />
         <Text style={styles.contactText}>{photoBusyId === incident.id ? 'Sending photo...' : 'Take scene photo'}</Text>
       </AnimatedPressable>}
@@ -329,6 +354,69 @@ export default function ResponderIncidentQueue() {
         </AnimatedPressable>;
       })}</ThemeAwareView>}
     </ThemeAwareView></Reveal>)}
+    <Modal transparent visible={!!consentIncident} animationType="fade" onRequestClose={() => setConsentIncident(null)}>
+      <ThemeAwareView style={styles.modalBackdrop}>
+        <ThemeAwareView style={styles.consentDialog}>
+          <ThemeAwareView style={styles.consentIcon}><MaterialCommunityIcons name="camera-outline" size={25} color={GREEN} /></ThemeAwareView>
+          <Text style={styles.dialogTitle}>Before photographing the scene</Text>
+          <Text style={styles.dialogSubtitle}>Take and share a photo only when it is safe. Tell people nearby why you are taking it and ask for their consent before including identifiable people. Avoid capturing children, sensitive documents, or unrelated private spaces. In an immediate life-threatening emergency, prioritize safety and follow your agency's procedures.</Text>
+          <ThemeAwareView style={styles.dialogActions}>
+            <AnimatedPressable style={styles.cancelButton} onPress={() => setConsentIncident(null)} accessibilityRole="button"><Text style={styles.cancelText}>Cancel</Text></AnimatedPressable>
+            <AnimatedPressable style={styles.confirmButton} onPress={() => {
+              const incident = consentIncident;
+              setConsentIncident(null);
+              if (incident) void takeScenePhoto(incident);
+            }} accessibilityRole="button"><Text style={styles.confirmText}>I understand, continue</Text></AnimatedPressable>
+          </ThemeAwareView>
+        </ThemeAwareView>
+      </ThemeAwareView>
+    </Modal>
+    <Modal transparent visible={!!detailsIncident} animationType="slide" onRequestClose={() => setDetailsIncident(null)}>
+      <ThemeAwareView style={styles.modalBackdrop}>
+        <ThemeAwareView style={styles.detailsDialog}>
+          {detailsIncident && <>
+            <ThemeAwareView style={styles.detailsHeading}>
+              <ThemeAwareView style={styles.detailsHeadingCopy}>
+                <Text style={styles.eyebrow}>INCIDENT DETAILS</Text>
+                <Text style={styles.detailsTitle}>{detailsIncident.type}</Text>
+              </ThemeAwareView>
+              <AnimatedPressable onPress={() => setDetailsIncident(null)} accessibilityRole="button" accessibilityLabel="Close incident details">
+                <MaterialCommunityIcons name="close-circle-outline" size={25} color={Colors.textMuted} />
+              </AnimatedPressable>
+            </ThemeAwareView>
+            <ThemeAwareScrollView style={styles.detailsScroll} contentContainerStyle={styles.detailsContent} showsVerticalScrollIndicator={false}>
+              <DetailLine label="Status" value={incidentStatusLabel(detailsIncident.status)} />
+              <DetailLine label="Reported" value={new Date(detailsIncident.createdAt).toLocaleString()} />
+              <DetailLine label="Description" value={detailsIncident.description || 'No description provided.'} />
+              <DetailLine label="Location" value={displayLocationLabel(detailsIncident.location, detailsIncident.latitude, detailsIncident.longitude)} />
+              {detailsIncident.latitude != null && detailsIncident.longitude != null && <DetailLine label="GPS coordinates" value={`${detailsIncident.latitude.toFixed(6)}, ${detailsIncident.longitude.toFixed(6)}`} />}
+              {!!detailsIncident.responsePeople && <DetailLine label="Response team" value={detailsIncident.responsePeople} />}
+              {!!detailsIncident.responseOrganizations && <DetailLine label="Organizations" value={detailsIncident.responseOrganizations} />}
+              {detailsIncident.responseEtaMinutes != null && <DetailLine label="Response ETA" value={`${detailsIncident.responseEtaMinutes} minutes`} />}
+              {!!detailsIncident.responseNotes && <DetailLine label="Response notes" value={detailsIncident.responseNotes} />}
+              <DetailLine label="Incident photos" value={`${detailsIncident.photoCount} reported · ${detailsIncident.responsePhotoCount} scene`} />
+              {!!reporters[detailsIncident.id] && <DetailLine label="Reporter" value={`${reporters[detailsIncident.id].name} · ${reporters[detailsIncident.id].mobileNumber}`} />}
+              <ThemeAwareView style={styles.detailsCrew}>
+                <Text style={styles.fieldLabel}>DISPATCHED RESPONDERS</Text>
+                {(responders[detailsIncident.id] ?? []).length === 0
+                  ? <Text style={styles.dialogSubtitle}>Responder deployment details are unavailable.</Text>
+                  : (responders[detailsIncident.id] ?? []).map((responder) => <Text key={responder.id} style={styles.detailsCrewName}>{responder.name}{responder.organization ? ` · ${responder.organization}` : ''}</Text>)}
+              </ThemeAwareView>
+            </ThemeAwareScrollView>
+            <AnimatedPressable
+              style={[styles.navigateButton, (detailsIncident.latitude == null || detailsIncident.longitude == null) && styles.actionDisabled]}
+              onPress={() => navigateToIncident(detailsIncident)}
+              disabled={detailsIncident.latitude == null || detailsIncident.longitude == null}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: detailsIncident.latitude == null || detailsIncident.longitude == null }}
+            >
+              <MaterialCommunityIcons name="navigation-variant" size={18} color="#FFFFFF" />
+              <Text style={styles.navigateButtonText}>{detailsIncident.latitude == null || detailsIncident.longitude == null ? 'Map location unavailable' : 'Navigate to incident'}</Text>
+            </AnimatedPressable>
+          </>}
+        </ThemeAwareView>
+      </ThemeAwareView>
+    </Modal>
     <Modal transparent visible={user?.role === 'admin' && !!selectedIncident} animationType="fade" onRequestClose={closeEditor}>
       <ThemeAwareView style={styles.modalBackdrop}><ThemeAwareView style={styles.responseDialog}>
         <ThemeAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -351,6 +439,13 @@ export default function ResponderIncidentQueue() {
         </ThemeAwareScrollView>
       </ThemeAwareView></ThemeAwareView>
     </Modal>
+  </ThemeAwareView>;
+}
+
+function DetailLine({ label, value }: { label: string; value: string }) {
+  return <ThemeAwareView style={styles.detailsLine}>
+    <Text style={styles.detailsLabel}>{label}</Text>
+    <Text style={styles.detailsValue}>{value}</Text>
   </ThemeAwareView>;
 }
 
@@ -389,6 +484,7 @@ const styles = StyleSheet.create({
   photos: { marginTop: 6 },
   photoLabel: { color: GREEN, fontFamily: kitFonts.bold, fontSize: 9, letterSpacing: 0.8, marginTop: 12 },
   photoToggle: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 10, paddingHorizontal: 10, borderRadius: 12, borderWidth: 1, borderColor: '#F1C7D9', backgroundColor: '#FFF1F6' },
+  detailsButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 10, paddingHorizontal: 10, borderRadius: 12, borderWidth: 1, borderColor: '#F1C7D9', backgroundColor: Colors.surfaceMuted },
   photoToggleText: { color: GREEN, fontFamily: kitFonts.semibold, fontSize: 11 },
   photoButton: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 40, marginTop: 10, paddingHorizontal: 14, borderWidth: 1, borderColor: '#F1C7D9', borderRadius: 20, backgroundColor: Colors.surfaceMuted },
   resolveButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 46, marginTop: 12, paddingHorizontal: 18, borderRadius: 14, backgroundColor: '#D45B92' },
@@ -404,6 +500,21 @@ const styles = StyleSheet.create({
   activeActionText: { color: '#FFFFFF' },
   empty: { color: Colors.textMuted, fontSize: 11, paddingVertical: 12 },
   modalBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.4)' },
+  consentDialog: { width: '100%', maxWidth: 420, padding: 20, borderRadius: 18, backgroundColor: Colors.surface },
+  consentIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginBottom: 12, borderRadius: 16, backgroundColor: '#FFF1F6' },
+  detailsDialog: { width: '100%', maxWidth: 500, maxHeight: '90%', padding: 18, borderRadius: 18, backgroundColor: Colors.surface },
+  detailsHeading: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: Colors.border },
+  detailsHeadingCopy: { flex: 1 },
+  detailsTitle: { color: Colors.text, fontFamily: kitFonts.heading, fontSize: 19, marginTop: 4 },
+  detailsScroll: { flexShrink: 1 },
+  detailsContent: { paddingVertical: 8 },
+  detailsLine: { paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border },
+  detailsLabel: { color: Colors.textMuted, fontFamily: kitFonts.bold, fontSize: 9, letterSpacing: 0.6, textTransform: 'uppercase' },
+  detailsValue: { color: Colors.text, fontFamily: kitFonts.medium, fontSize: 12, lineHeight: 18, marginTop: 3 },
+  detailsCrew: { gap: 6, paddingVertical: 11 },
+  detailsCrewName: { color: Colors.text, fontFamily: kitFonts.medium, fontSize: 11 },
+  navigateButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 12, paddingHorizontal: 16, borderRadius: 14, backgroundColor: GREEN },
+  navigateButtonText: { color: '#FFFFFF', fontFamily: kitFonts.bold, fontSize: 13 },
   responseDialog: { width: '100%', maxWidth: 440, maxHeight: '92%', padding: 18, borderRadius: 8, backgroundColor: Colors.surface },
   dialogTitle: { color: Colors.text, fontSize: 17, fontWeight: '800' },
   dialogSubtitle: { color: Colors.textMuted, fontSize: 11, lineHeight: 16, marginTop: 4, marginBottom: 5 },
