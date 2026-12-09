@@ -46,7 +46,7 @@ export default function SplashScreen() {
 
   return (
     <ImageBackground
-      source={require('../pics/binancity.jpg')}
+      source={require('../images.jpg')}
       style={styles.container}
       imageStyle={styles.backgroundImage}
       resizeMode="cover"
