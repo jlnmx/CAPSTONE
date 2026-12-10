@@ -1,4 +1,4 @@
-import { bearingDegrees, decodeRoutePolyline, distanceMeters, distanceToRouteMeters, getNearestRouteSegmentIndex, getRemainingRouteCoordinates } from '../googleMaps';
+import { bearingDegrees, decodeRoutePolyline, distanceMeters, distanceToRouteMeters, getNearestRouteSegmentIndex, getRemainingRouteCoordinates, getRemainingRouteMetrics } from '../googleMaps';
 
 describe('Google Maps route geometry', () => {
   it('decodes an encoded polyline into coordinates', () => {
@@ -37,5 +37,25 @@ describe('Google Maps route geometry', () => {
     expect(getNearestRouteSegmentIndex(current, route)).toBe(1);
     expect(getNearestRouteSegmentIndex(route[0], route, 1)).toBe(1);
     expect(bearingDegrees(route[0], route[1])).toBeCloseTo(0, 0);
+  });
+
+  it('estimates remaining route distance and duration from the current position', () => {
+    const coordinates = [
+      { latitude: 14.3, longitude: 121.07 },
+      { latitude: 14.31, longitude: 121.07 },
+      { latitude: 14.32, longitude: 121.07 },
+    ];
+    const route = {
+      id: 1,
+      distanceMeters: distanceMeters(coordinates[0], coordinates[1]) + distanceMeters(coordinates[1], coordinates[2]),
+      durationSeconds: 1200,
+      encodedPolyline: '',
+      steps: [],
+    };
+    const halfway = { latitude: 14.31, longitude: 121.07 };
+    const remaining = getRemainingRouteMetrics(halfway, route, coordinates);
+
+    expect(remaining.distanceMeters).toBeCloseTo(distanceMeters(halfway, coordinates[2]), 0);
+    expect(remaining.durationSeconds).toBeCloseTo(600, -1);
   });
 });

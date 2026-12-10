@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ThemedText as Text } from '@components/ThemedText';
 import { Colors } from '@constants/colors';
-import { bearingDegrees, distanceMeters, distanceToRouteMeters, getMapRoutes, decodeRoutePolyline, getNearestRouteSegmentIndex, getRemainingRouteCoordinates, MapCoordinate, MapRoute, MapTravelMode } from '@services/map/googleMaps';
+import { bearingDegrees, distanceMeters, distanceToRouteMeters, getMapRoutes, decodeRoutePolyline, getNearestRouteSegmentIndex, getRemainingRouteCoordinates, getRemainingRouteMetrics, MapCoordinate, MapRoute, MapTravelMode } from '@services/map/googleMaps';
 import type { MapNavigationTarget } from './MapNavigation.types';
 
 type Props = {
@@ -30,6 +30,7 @@ export default function MapNavigation({ target, onClose }: Props) {
   const [navigating, setNavigating] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const [is3dView, setIs3dView] = useState(false);
+  const [northUp, setNorthUp] = useState(false);
   const [error, setError] = useState('');
   const [stepIndex, setStepIndex] = useState(0);
   const [rerouteRevision, setRerouteRevision] = useState(0);
@@ -135,7 +136,7 @@ export default function MapNavigation({ target, onClose }: Props) {
         : bearingDegrees(current, stepEndForHeading);
       mapRef.current?.animateCamera({
         center: current,
-        heading,
+        heading: northUp ? 0 : heading,
         pitch: is3dView ? 55 : 0,
         zoom: 18,
       }, { duration: 900 });
@@ -176,7 +177,7 @@ export default function MapNavigation({ target, onClose }: Props) {
       subscription?.remove();
       if (locationSubscription.current === subscription) locationSubscription.current = null;
     };
-  }, [navigating, stepIndex, target, is3dView]);
+  }, [navigating, stepIndex, target, is3dView, northUp]);
 
   const startNavigation = async () => {
     if (!currentLocation || !selectedRoute || !target) return;
@@ -188,6 +189,7 @@ export default function MapNavigation({ target, onClose }: Props) {
     }
     setOrigin(currentLocation);
     setNavigating(true);
+    setNorthUp(false);
     setError('');
     mapRef.current?.animateCamera({
       center: currentLocation,
@@ -201,14 +203,23 @@ export default function MapNavigation({ target, onClose }: Props) {
   const navigationHeading = currentLocation && step?.endLocation
     ? bearingDegrees(currentLocation, step.endLocation)
     : 0;
+  const remainingRoute = currentLocation && selectedRoute
+    ? getRemainingRouteMetrics(currentLocation, selectedRoute, routeCoordinates[selectedRouteIndex] ?? [], passedRouteSegment.current)
+    : null;
+  const estimatedArrival = remainingRoute ? new Date(Date.now() + remainingRoute.durationSeconds * 1000) : null;
   const recenter = () => {
     if (!currentLocation) return;
+    setNorthUp(false);
     mapRef.current?.animateCamera({
       center: currentLocation,
       heading: navigating ? navigationHeading : 0,
       pitch: is3dView ? 55 : 0,
       zoom: navigating ? 18 : 15,
     }, { duration: 600 });
+  };
+  const pointNorth = () => {
+    setNorthUp(true);
+    mapRef.current?.animateCamera({ heading: 0, pitch: is3dView ? 55 : 0 }, { duration: 450 });
   };
 
   return (
@@ -224,7 +235,7 @@ export default function MapNavigation({ target, onClose }: Props) {
           showsCompass
           toolbarEnabled={false}
           pitchEnabled
-          rotateEnabled
+          rotateEnabled={!northUp}
           showsBuildings={is3dView}
         >
           {target && <Marker coordinate={target} title={target.title} pinColor="#D83B36" />}
@@ -236,9 +247,7 @@ export default function MapNavigation({ target, onClose }: Props) {
             tracksViewChanges
             zIndex={99}
           >
-            <ThemeAwareView pointerEvents="none" style={styles.navigationArrow}>
-              <MaterialCommunityIcons name="navigation" size={25} color={Colors.white} />
-            </ThemeAwareView>
+            <MaterialCommunityIcons name="navigation" size={31} color={Colors.primary} />
           </Marker>}
           {routes.map((route, index) => {
             if (navigating && index !== selectedRouteIndex) return null;
@@ -275,6 +284,15 @@ export default function MapNavigation({ target, onClose }: Props) {
             <Text style={styles.mapControlLabel}>{is3dView ? '2D' : '3D'}</Text>
           </ThemeAwarePressable>
           <ThemeAwarePressable
+            onPress={pointNorth}
+            style={[styles.mapControl, northUp && styles.mapControlSelected]}
+            accessibilityRole="button"
+            accessibilityLabel="Point map north"
+          >
+            <MaterialCommunityIcons name="compass-outline" size={20} color={northUp ? Colors.primary : Colors.text} />
+            <Text style={[styles.mapControlLabel, northUp && styles.mapControlLabelSelected]}>N</Text>
+          </ThemeAwarePressable>
+          <ThemeAwarePressable
             onPress={recenter}
             style={styles.mapControl}
             accessibilityRole="button"
@@ -284,8 +302,8 @@ export default function MapNavigation({ target, onClose }: Props) {
           </ThemeAwarePressable>
         </ThemeAwareView>
 
-        <ThemeAwareView style={styles.panel}>
-          <ThemeAwareView style={styles.modeRow}>
+        <ThemeAwareView style={navigating ? styles.navigationPanel : styles.panel}>
+          {!navigating && <ThemeAwareView style={styles.modeRow}>
             {(['WALK', 'TWO_WHEELER', 'DRIVE'] as const).map((travelMode) => <ThemeAwarePressable
               key={travelMode}
               accessibilityLabel={travelMode === 'DRIVE' ? 'Four wheels' : travelMode === 'TWO_WHEELER' ? 'Two wheels' : 'Walking'}
@@ -306,7 +324,7 @@ export default function MapNavigation({ target, onClose }: Props) {
                 {travelMode === 'DRIVE' ? '4 wheels' : travelMode === 'TWO_WHEELER' ? '2 wheels' : 'Walk'}
               </Text>
             </ThemeAwarePressable>)}
-          </ThemeAwareView>
+          </ThemeAwareView>}
 
           {loading ? <ThemeAwareView style={styles.loading}><ActivityIndicator color={Colors.primary} /><Text style={styles.muted}>{rerouting ? 'Recalculating route…' : 'Finding routes…'}</Text></ThemeAwareView> : null}
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -328,19 +346,22 @@ export default function MapNavigation({ target, onClose }: Props) {
             <MaterialCommunityIcons name="navigation" size={22} color={Colors.primary} />
             <ThemeAwareView style={styles.instructionCopy}>
               <Text style={styles.instructionTitle}>{rerouting ? 'Recalculating route…' : step?.instruction ?? 'Continue to your destination'}</Text>
-              {step ? <Text style={styles.muted}>{formatDistance(step.distanceMeters)} · {formatDuration(selectedRoute?.durationSeconds ?? 0)} trip</Text> : null}
+              <Text style={styles.muted}>{step
+                ? `${formatDistance(step.distanceMeters)} to next turn · ${formatDistance(remainingRoute?.distanceMeters ?? 0)} left`
+                : `${formatDistance(remainingRoute?.distanceMeters ?? 0)} remaining`}</Text>
+              {remainingRoute && estimatedArrival ? <Text style={styles.arrival}>{`ETA ${formatArrivalTime(estimatedArrival)} · ${formatDuration(remainingRoute.durationSeconds)} remaining`}</Text> : null}
             </ThemeAwareView>
           </ThemeAwareView>}
 
           <ThemeAwarePressable
             onPress={navigating ? () => setNavigating(false) : () => void startNavigation()}
             disabled={!selectedRoute || loading || !currentLocation}
-            style={[styles.primaryButton, (!selectedRoute || loading || !currentLocation) && styles.buttonDisabled, navigating && styles.stopButton]}
+            style={[styles.primaryButton, (!selectedRoute || loading || !currentLocation) && styles.buttonDisabled, navigating && styles.stopButton, navigating && styles.stopButtonCompact]}
             accessibilityRole="button"
           >
-            <Text style={styles.primaryButtonText}>{navigating ? 'End navigation' : 'Navigate'}</Text>
+            <Text style={styles.primaryButtonText}>{navigating ? 'End' : 'Navigate'}</Text>
           </ThemeAwarePressable>
-          <Text style={styles.disclaimer}>Routes need an internet connection and foreground location access.</Text>
+          {!navigating && <Text style={styles.disclaimer}>Routes need an internet connection and foreground location access.</Text>}
         </ThemeAwareView>
       </ThemeAwareView>
     </Modal>
@@ -356,18 +377,24 @@ function formatDuration(seconds: number) {
   return minutes >= 60 ? `${Math.floor(minutes / 60)} hr ${minutes % 60} min` : `${minutes} min`;
 }
 
+function formatArrivalTime(value: Date) {
+  return value.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#E8ECEA' },
   header: { position: 'absolute', top: 12, left: 12, right: 12, minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, borderRadius: 16, backgroundColor: Colors.white, elevation: 7 },
   mapControls: { position: 'absolute', top: 90, right: 12, alignItems: 'flex-end', gap: 8 },
   mapControl: { minWidth: 44, height: 44, paddingHorizontal: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, borderRadius: 13, backgroundColor: Colors.white, elevation: 6 },
+  mapControlSelected: { backgroundColor: '#FFF1F6', borderWidth: 1, borderColor: '#F1C7D9' },
   mapControlLabel: { color: Colors.text, fontSize: 11, fontWeight: '800' },
-  navigationArrow: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: Colors.primary, borderColor: Colors.white, borderWidth: 2, elevation: 5 },
+  mapControlLabelSelected: { color: Colors.primary },
   close: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#F1F4F1' },
   headerCopy: { flex: 1 },
   eyebrow: { color: Colors.textMuted, fontSize: 9, fontWeight: '800', letterSpacing: 1.1 },
   title: { color: Colors.text, fontSize: 15, fontWeight: '800' },
   panel: { position: 'absolute', left: 12, right: 12, bottom: 14, maxHeight: '54%', gap: 12, padding: 16, borderRadius: 19, backgroundColor: Colors.white, elevation: 9 },
+  navigationPanel: { position: 'absolute', left: 12, right: 12, bottom: 14, gap: 8, padding: 11, borderRadius: 16, backgroundColor: Colors.white, elevation: 9 },
   modeRow: { flexDirection: 'row', gap: 9 },
   modeButton: { flex: 1, minHeight: 46, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, borderRadius: 12, backgroundColor: '#F3F6F2' },
   modeButtonSelected: { backgroundColor: '#FFF1F6', borderWidth: 1, borderColor: '#F1C7D9' },
@@ -384,9 +411,11 @@ const styles = StyleSheet.create({
   instruction: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 13, borderRadius: 13, backgroundColor: '#F0F8EF' },
   instructionCopy: { flex: 1, gap: 3 },
   instructionTitle: { color: Colors.text, fontSize: 13, fontWeight: '700' },
+  arrival: { color: Colors.text, fontSize: 10, fontWeight: '700' },
   primaryButton: { minHeight: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.primary },
   primaryButtonText: { color: Colors.white, fontSize: 14, fontWeight: '800' },
   stopButton: { backgroundColor: '#8E3131' },
+  stopButtonCompact: { minHeight: 38, alignSelf: 'flex-end', paddingHorizontal: 18 },
   buttonDisabled: { opacity: 0.5 },
   disclaimer: { color: Colors.textMuted, fontSize: 9, textAlign: 'center' },
 });

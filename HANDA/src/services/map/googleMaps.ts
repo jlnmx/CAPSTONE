@@ -24,6 +24,11 @@ export type MapRoute = {
   steps: RouteStep[];
 };
 
+export type RemainingRouteMetrics = {
+  distanceMeters: number;
+  durationSeconds: number;
+};
+
 async function postMapRequest<T>(path: string, body: unknown): Promise<T> {
   const response = await authenticatedFetch(path, {
     method: 'POST',
@@ -120,6 +125,31 @@ export function getRemainingRouteCoordinates(
   const segment = getNearestRouteSegmentIndex(point, route, startSegment);
   const projection = projectPointToSegment(point, route[segment], route[segment + 1]).coordinate;
   return [projection, ...route.slice(segment + 1)];
+}
+
+export function getRemainingRouteMetrics(
+  currentLocation: MapCoordinate,
+  route: MapRoute,
+  routeCoordinates: MapCoordinate[],
+  startSegment = 0,
+): RemainingRouteMetrics {
+  const remainingCoordinates = getRemainingRouteCoordinates(currentLocation, routeCoordinates, startSegment);
+  const remainingDistance = remainingCoordinates.slice(1).reduce(
+    (total, point, index) => total + distanceMeters(remainingCoordinates[index], point),
+    0,
+  );
+  const totalDistance = route.distanceMeters > 0
+    ? route.distanceMeters
+    : routeCoordinates.slice(1).reduce(
+      (total, point, index) => total + distanceMeters(routeCoordinates[index], point),
+      0,
+    );
+  const remainingRatio = totalDistance > 0 ? Math.min(1, remainingDistance / totalDistance) : 1;
+
+  return {
+    distanceMeters: remainingDistance,
+    durationSeconds: Math.round(route.durationSeconds * remainingRatio),
+  };
 }
 
 export function bearingDegrees(from: MapCoordinate, to: MapCoordinate): number {
