@@ -32,7 +32,6 @@ export default function MapNavigation({ target, onClose }: Props) {
   const [navigating, setNavigating] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const [is3dView, setIs3dView] = useState(false);
-  const [northUp, setNorthUp] = useState(false);
   const [error, setError] = useState('');
   const [stepIndex, setStepIndex] = useState(0);
   const [rerouteRevision, setRerouteRevision] = useState(0);
@@ -108,7 +107,7 @@ export default function MapNavigation({ target, onClose }: Props) {
           rotation: heading,
         });
         mapRef.current.setZoom(18);
-        mapRef.current.setHeading(northUp ? 0 : heading);
+        mapRef.current.setHeading(heading);
         mapRef.current.setTilt(is3dView ? 45 : 0);
         mapRef.current.panTo({ lat: coordinate.latitude, lng: coordinate.longitude });
       }
@@ -140,7 +139,7 @@ export default function MapNavigation({ target, onClose }: Props) {
       active = false;
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [target, navigating, stepIndex, is3dView, northUp]);
+  }, [target, navigating, stepIndex, is3dView]);
 
   useEffect(() => {
     if (!mapReady || !currentLocation || !mapRef.current || !target) return;
@@ -240,14 +239,13 @@ export default function MapNavigation({ target, onClose }: Props) {
     }
     setOrigin(currentLocation);
     setNavigating(true);
-    setNorthUp(false);
     setError('');
     mapRef.current?.panTo({ lat: currentLocation.latitude, lng: currentLocation.longitude });
     mapRef.current?.setZoom(18);
   };
   const step = selectedRoute?.steps[stepIndex];
-  const navigationHeading = currentLocation && step?.endLocation
-    ? bearingDegrees(currentLocation, step.endLocation)
+  const navigationHeading = currentLocation && target
+    ? bearingDegrees(currentLocation, step?.endLocation ?? target)
     : 0;
   const remainingRoute = currentLocation && selectedRoute
     ? getRemainingRouteMetrics(currentLocation, selectedRoute, routeCoordinates[selectedRouteIndex] ?? [], passedRouteSegment.current)
@@ -255,15 +253,13 @@ export default function MapNavigation({ target, onClose }: Props) {
   const estimatedArrival = remainingRoute ? new Date(Date.now() + remainingRoute.durationSeconds * 1000) : null;
   const recenter = () => {
     if (!currentLocation || !mapRef.current) return;
-    setNorthUp(false);
     mapRef.current.setZoom(navigating ? 18 : 15);
     mapRef.current.setHeading(navigating ? navigationHeading : 0);
     mapRef.current.setTilt(is3dView ? 45 : 0);
     mapRef.current.panTo({ lat: currentLocation.latitude, lng: currentLocation.longitude });
   };
-  const pointNorth = () => {
-    setNorthUp(true);
-    mapRef.current?.setHeading(0);
+  const alignDirection = () => {
+    mapRef.current?.setHeading(navigationHeading);
     mapRef.current?.setTilt(is3dView ? 45 : 0);
   };
   const toggle3dView = () => {
@@ -294,13 +290,13 @@ export default function MapNavigation({ target, onClose }: Props) {
           <Text style={styles.mapControlLabel}>{is3dView ? '2D' : '3D'}</Text>
         </ThemeAwarePressable>
         <ThemeAwarePressable
-          onPress={pointNorth}
-          style={[styles.mapControl, northUp && styles.mapControlSelected]}
+          onPress={alignDirection}
+          style={styles.mapControl}
           accessibilityRole="button"
-          accessibilityLabel="Point map north"
+          accessibilityLabel="Align travel direction upward"
         >
-          <MaterialCommunityIcons name="compass-outline" size={19} color={northUp ? Colors.primary : Colors.text} />
-          <Text style={[styles.mapControlLabel, northUp && styles.mapControlLabelSelected]}>N</Text>
+          <MaterialCommunityIcons name="navigation" size={19} color={Colors.primary} />
+          <Text style={styles.mapControlLabel}>UP</Text>
         </ThemeAwarePressable>
         <ThemeAwarePressable
           onPress={recenter}
@@ -386,9 +382,7 @@ const styles = StyleSheet.create({
   header: { position: 'absolute', top: 12, left: 12, right: 12, minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, borderRadius: 16, backgroundColor: Colors.white, elevation: 7, shadowColor: '#142418', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
   mapControls: { position: 'absolute', top: 90, right: 12, alignItems: 'flex-end', gap: 8 },
   mapControl: { minWidth: 44, height: 44, paddingHorizontal: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, borderRadius: 13, backgroundColor: Colors.white, elevation: 6, shadowColor: '#142418', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
-  mapControlSelected: { backgroundColor: '#FFF1F6', borderWidth: 1, borderColor: '#F1C7D9' },
   mapControlLabel: { color: Colors.text, fontSize: 11, fontWeight: '800' },
-  mapControlLabelSelected: { color: Colors.primary },
   close: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#F1F4F1' },
   headerCopy: { flex: 1 },
   eyebrow: { color: Colors.textMuted, fontSize: 9, fontWeight: '800', letterSpacing: 1.1 },

@@ -30,7 +30,6 @@ export default function MapNavigation({ target, onClose }: Props) {
   const [navigating, setNavigating] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const [is3dView, setIs3dView] = useState(false);
-  const [northUp, setNorthUp] = useState(false);
   const [error, setError] = useState('');
   const [stepIndex, setStepIndex] = useState(0);
   const [rerouteRevision, setRerouteRevision] = useState(0);
@@ -136,7 +135,7 @@ export default function MapNavigation({ target, onClose }: Props) {
         : bearingDegrees(current, stepEndForHeading);
       mapRef.current?.animateCamera({
         center: current,
-        heading: northUp ? 0 : heading,
+        heading,
         pitch: is3dView ? 55 : 0,
         zoom: 18,
       }, { duration: 900 });
@@ -177,7 +176,7 @@ export default function MapNavigation({ target, onClose }: Props) {
       subscription?.remove();
       if (locationSubscription.current === subscription) locationSubscription.current = null;
     };
-  }, [navigating, stepIndex, target, is3dView, northUp]);
+  }, [navigating, stepIndex, target, is3dView]);
 
   const startNavigation = async () => {
     if (!currentLocation || !selectedRoute || !target) return;
@@ -189,7 +188,6 @@ export default function MapNavigation({ target, onClose }: Props) {
     }
     setOrigin(currentLocation);
     setNavigating(true);
-    setNorthUp(false);
     setError('');
     mapRef.current?.animateCamera({
       center: currentLocation,
@@ -200,8 +198,8 @@ export default function MapNavigation({ target, onClose }: Props) {
   };
 
   const step = selectedRoute?.steps[stepIndex];
-  const navigationHeading = currentLocation && step?.endLocation
-    ? bearingDegrees(currentLocation, step.endLocation)
+  const navigationHeading = currentLocation && target
+    ? bearingDegrees(currentLocation, step?.endLocation ?? target)
     : 0;
   const remainingRoute = currentLocation && selectedRoute
     ? getRemainingRouteMetrics(currentLocation, selectedRoute, routeCoordinates[selectedRouteIndex] ?? [], passedRouteSegment.current)
@@ -209,7 +207,6 @@ export default function MapNavigation({ target, onClose }: Props) {
   const estimatedArrival = remainingRoute ? new Date(Date.now() + remainingRoute.durationSeconds * 1000) : null;
   const recenter = () => {
     if (!currentLocation) return;
-    setNorthUp(false);
     mapRef.current?.animateCamera({
       center: currentLocation,
       heading: navigating ? navigationHeading : 0,
@@ -217,9 +214,8 @@ export default function MapNavigation({ target, onClose }: Props) {
       zoom: navigating ? 18 : 15,
     }, { duration: 600 });
   };
-  const pointNorth = () => {
-    setNorthUp(true);
-    mapRef.current?.animateCamera({ heading: 0, pitch: is3dView ? 55 : 0 }, { duration: 450 });
+  const alignDirection = () => {
+    mapRef.current?.animateCamera({ heading: navigationHeading, pitch: is3dView ? 55 : 0 }, { duration: 450 });
   };
 
   return (
@@ -235,7 +231,7 @@ export default function MapNavigation({ target, onClose }: Props) {
           showsCompass
           toolbarEnabled={false}
           pitchEnabled
-          rotateEnabled={!northUp}
+          rotateEnabled
           showsBuildings={is3dView}
         >
           {target && <Marker coordinate={target} title={target.title} pinColor="#D83B36" />}
@@ -284,13 +280,13 @@ export default function MapNavigation({ target, onClose }: Props) {
             <Text style={styles.mapControlLabel}>{is3dView ? '2D' : '3D'}</Text>
           </ThemeAwarePressable>
           <ThemeAwarePressable
-            onPress={pointNorth}
-            style={[styles.mapControl, northUp && styles.mapControlSelected]}
+            onPress={alignDirection}
+            style={styles.mapControl}
             accessibilityRole="button"
-            accessibilityLabel="Point map north"
+            accessibilityLabel="Align travel direction upward"
           >
-            <MaterialCommunityIcons name="compass-outline" size={20} color={northUp ? Colors.primary : Colors.text} />
-            <Text style={[styles.mapControlLabel, northUp && styles.mapControlLabelSelected]}>N</Text>
+            <MaterialCommunityIcons name="navigation" size={20} color={Colors.primary} />
+            <Text style={styles.mapControlLabel}>UP</Text>
           </ThemeAwarePressable>
           <ThemeAwarePressable
             onPress={recenter}
@@ -386,9 +382,7 @@ const styles = StyleSheet.create({
   header: { position: 'absolute', top: 12, left: 12, right: 12, minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, borderRadius: 16, backgroundColor: Colors.white, elevation: 7 },
   mapControls: { position: 'absolute', top: 90, right: 12, alignItems: 'flex-end', gap: 8 },
   mapControl: { minWidth: 44, height: 44, paddingHorizontal: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, borderRadius: 13, backgroundColor: Colors.white, elevation: 6 },
-  mapControlSelected: { backgroundColor: '#FFF1F6', borderWidth: 1, borderColor: '#F1C7D9' },
   mapControlLabel: { color: Colors.text, fontSize: 11, fontWeight: '800' },
-  mapControlLabelSelected: { color: Colors.primary },
   close: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#F1F4F1' },
   headerCopy: { flex: 1 },
   eyebrow: { color: Colors.textMuted, fontSize: 9, fontWeight: '800', letterSpacing: 1.1 },
