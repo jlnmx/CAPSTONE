@@ -1157,6 +1157,11 @@ body { font-size: 14px; line-height: 1.5; letter-spacing: -.01em; }
 .user-email-help, .user-password-help { color: var(--muted); font-size: 10px; font-weight: 550; line-height: 1.5; }
 .form-field input:read-only { color: var(--muted); background: var(--surface-soft); cursor: not-allowed; }
 .user-password-help { padding: 10px 11px; margin: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-soft); }
+.user-edit-policy { display: flex; align-items: flex-start; gap: 9px; padding: 10px 11px; border: 1px solid var(--brand-line); border-radius: 7px; color: var(--brand-deep); background: var(--brand-pale); }
+.user-edit-policy > svg { flex: 0 0 auto; margin-top: 1px; }
+.user-edit-policy div { display: grid; gap: 2px; }
+.user-edit-policy strong { color: var(--ink); font-size: 10px; }
+.user-edit-policy span { color: var(--muted); font-size: 9px; font-weight: 550; line-height: 1.5; }
 .user-edit-status { display: flex; min-height: 42px; flex-wrap: wrap; align-items: center; gap: 8px; }
 .user-edit-status small { color: var(--muted); font-size: 9px; font-weight: 550; line-height: 1.5; }
 .user-overview-backdrop { z-index: 55; }
