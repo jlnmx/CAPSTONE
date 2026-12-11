@@ -173,6 +173,27 @@ class AuthTests(unittest.TestCase):
         self.assertIn("verified by the account owner", error.exception.detail)
         self.assertFalse(any(query.startswith("UPDATE users") for query, _ in connection.queries))
 
+    def test_admin_user_update_rejects_personal_information(self):
+        connection = FakeConnection({
+            "email": "resident@example.com",
+            "role": "Resident",
+            "status": "Active",
+            "is_superadmin": False,
+            "admin_category": None,
+        })
+
+        with self.assertRaises(HTTPException) as error:
+            update_user(
+                "resident-1",
+                AdminUserUpdate(name="Changed Name", mobileNumber="09999999999"),
+                CurrentUser("admin-1", "admin@example.com", "Admin", "admin", 0, True),
+                connection,
+            )
+
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn("Personal information", error.exception.detail)
+        self.assertFalse(any(query.startswith("UPDATE users") for query, _ in connection.queries))
+
     def test_admin_cannot_change_own_status(self):
         connection = FakeConnection({
             "email": "admin@example.com",

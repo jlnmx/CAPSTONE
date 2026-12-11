@@ -2889,6 +2889,9 @@ def create_user(account: AdminUserCreate, connection: psycopg.Connection = Depen
 @app.patch("/api/v1/users/{user_id}")
 def update_user(user_id: str, update: AdminUserUpdate, user: CurrentUser = Depends(require_superadmin), connection: psycopg.Connection = Depends(get_connection)):
     changes = {field: value for field, value in update.model_dump(exclude_unset=True).items() if value is not None}
+    personal_fields = {"name", "birthday", "mobileNumber", "currentAddress"}
+    if personal_fields.intersection(update.model_fields_set):
+        raise HTTPException(status_code=422, detail="Personal information is managed by the account owner and cannot be changed through Superadmin account editing.")
     target = connection.execute("SELECT email, role, status, is_superadmin, admin_category FROM users WHERE id = %s FOR UPDATE", (user_id,)).fetchone()
     if not target:
         raise HTTPException(status_code=404, detail="User account not found.")
