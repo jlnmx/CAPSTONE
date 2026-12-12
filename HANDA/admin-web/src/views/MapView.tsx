@@ -39,6 +39,15 @@ function labelStatus(status: string) {
   return status.replace(/_/g, ' ');
 }
 
+function incidentMarkerTone(status: string) {
+  switch (status) {
+    case 'reported': return 'reported';
+    case 'acknowledged': return 'acknowledged';
+    case 'in_progress': return 'in-progress';
+    default: return 'resolved';
+  }
+}
+
 function formatTime(value: string) {
   if (!value) return 'Time unavailable';
   const date = new Date(value);
@@ -117,6 +126,7 @@ function loadGoogleMaps(apiKey: string) {
     };
     (window as any)[GOOGLE_MAPS_CALLBACK] = () => finish();
     script.async = true;
+    script.nonce = document.querySelector<HTMLScriptElement>('script[nonce]')?.nonce || '';
     script.onerror = () => finish(new Error('Google Maps could not be loaded. Check your connection, API key, and allowed referrers, then retry.'));
     script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&callback=${GOOGLE_MAPS_CALLBACK}&loading=async`;
     document.head.append(script);
@@ -648,18 +658,30 @@ export default function MapView() {
       <div className="command-map-canvas-wrap">
         {online ? <div ref={mapElement} className="command-map-canvas" aria-label="Map of incidents and evacuation centers in Biñan City" /> : <div className="command-map-canvas map-offline-canvas" role="group" aria-label="Offline cached incident and evacuation center markers; no basemap">
           <div className="map-offline-caption">OFFLINE · CACHED MARKERS ONLY · NO BASEMAP</div>
-          {offlineLocations.filter((location) => location.kind === 'center' ? showCenters : showIncidents).map((location) => <button
-            type="button"
-            key={location.key}
-            className={`map-offline-marker ${location.kind === 'center' ? 'map-offline-marker-center' : 'map-offline-marker-incident'} ${focusedOfflineMarker === location.key ? 'is-selected' : ''}`}
-            style={{ left: `${location.x}%`, top: `${location.y}%`, '--marker-color': location.color } as React.CSSProperties}
-            onClick={() => {
-              setFocusedOfflineMarker(location.key);
-              if (location.kind === 'incident') setSelectedIncident(location.record);
-            }}
-            aria-label={`${location.kind === 'center' ? 'Evacuation center' : 'Incident'}: ${location.name}`}
-            title={location.name}
-          ><span /></button>)}
+          <svg className="map-offline-marker-layer" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Cached map locations">
+            {offlineLocations.filter((location) => location.kind === 'center' ? showCenters : showIncidents).map((location) => <g
+              key={location.key}
+              className={`map-offline-marker ${location.kind === 'center' ? 'map-offline-marker-center' : 'map-offline-marker-incident'} ${focusedOfflineMarker === location.key ? 'is-selected' : ''}`}
+              transform={`translate(${location.x} ${location.y})`}
+              role="button"
+              tabIndex={0}
+              aria-label={`${location.kind === 'center' ? 'Evacuation center' : 'Incident'}: ${location.name}`}
+              onClick={() => {
+                setFocusedOfflineMarker(location.key);
+                if (location.kind === 'incident') setSelectedIncident(location.record);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setFocusedOfflineMarker(location.key);
+                  if (location.kind === 'incident') setSelectedIncident(location.record);
+                }
+              }}
+            >
+              <circle className="map-offline-marker-shape" r={location.kind === 'center' ? 3 : 3.4} fill={location.color} />
+              <circle r="1.1" fill="#fff" pointerEvents="none" />
+            </g>)}
+          </svg>
           {focusedOfflineLocation?.kind === 'center' && <div className="map-offline-popup" role="status">
             <button type="button" className="map-offline-popup-close" onClick={() => setFocusedOfflineMarker(null)} aria-label="Close marker details">×</button>
             <strong>{focusedOfflineLocation.name}</strong>
@@ -695,7 +717,7 @@ export default function MapView() {
             const status = incident.status.toLowerCase();
             const located = hasCoordinates(incident);
             return <button type="button" className={`map-incident-row ${located ? '' : 'map-incident-unlocated'}`} key={incident.id} onClick={() => focusIncident(incident)}>
-              <span className="map-incident-marker" style={{ '--incident-color': incidentColors[status] || '#737f78' } as React.CSSProperties}><AlertTriangle size={15} /></span>
+              <span className={`map-incident-marker map-incident-marker-${incidentMarkerTone(status)}`}><AlertTriangle size={15} /></span>
               <span className="map-incident-copy"><strong>{incident.type}</strong><small><MapPin size={11} />{incident.location || 'Location not provided'}</small><span><Clock3 size={11} />{formatTime(incident.createdAt)}</span></span>
               <span className={`map-incident-status status-${status}`}>{labelStatus(status)}</span>
             </button>;

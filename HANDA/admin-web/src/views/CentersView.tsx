@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { createCenter, getCenters, updateCenter } from '../api';
 import type { CenterRecord } from '../types';
 import { EmptyState, InlineNotice, LoadingState, PageHeading } from '../components/UI';
+import { ProgressBar } from '../components/ProgressBar';
 
 type CenterForm = {
   name: string;
@@ -190,7 +191,7 @@ export default function CentersView() {
       </section>
       {visibleCenters.length === 0 ? <section className="surface-panel"><EmptyState title="No centers match these filters" detail="Try another search or adjust the operating status." /><div className="center-filter-empty-action"><button type="button" className="user-reset-filters" onClick={resetFilters}><RotateCcw size={14} /> Clear filters</button></div></section> : <div className="center-grid">{visibleCenters.map((center) => {
       const occupancy = occupancyRatio(center);
-      const fillTone = occupancy >= 0.9 ? 'capacity-danger' : occupancy >= 0.7 ? 'capacity-warning' : 'capacity-good';
+      const progressTone = occupancy >= 0.9 ? 'danger' : occupancy >= 0.7 ? 'warning' : 'good';
       return <article
         className="center-card center-card-clickable"
         key={center.id}
@@ -209,7 +210,7 @@ export default function CentersView() {
         <div className="center-card-head"><span className="center-emblem"><Building2 size={20} /></span><span className={`status-pill status-${center.status === 'full' || center.status === 'closed' ? 'danger' : center.status === 'limited' ? 'pending' : 'good'}`}><i />{center.status}</span></div>
         <h2>{center.name}</h2><p className="center-location"><MapPin size={14} />{center.location || 'Location unavailable'}</p>
         <div className="capacity-numbers"><span>Current occupancy</span><strong>{center.currentOccupancy.toLocaleString()} <small>/ {center.capacity.toLocaleString()}</small></strong></div>
-        <div className="capacity-track"><span className={fillTone} style={{ width: `${occupancy * 100}%` }} /></div>
+        <ProgressBar className="capacity-track" label={`Capacity used: ${Math.round(occupancy * 100)} percent`} tone={progressTone} value={occupancy * 100} />
         <div className="capacity-foot"><span>{remainingSpaces(center).toLocaleString()} spaces remaining</span><button className="text-button" onClick={(event) => { event.stopPropagation(); openEditForm(center); }}><Pencil size={14} /> Edit center</button></div>
         {(center.coordinatorName || center.contactNumber) && <div className="center-contact"><Users size={14} /><span>{center.coordinatorName || 'Coordinator not set'}</span><span>{center.contactNumber}</span></div>}
         {center.notes && <p className="center-location">{center.notes}</p>}

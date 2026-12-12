@@ -117,14 +117,13 @@ export default function AdminShell({ children }: { children?: React.ReactNode })
 
   useEffect(() => {
     if (!menuOpen) return undefined;
-    const previousOverflow = document.body.style.overflow;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setMenuOpen(false);
     };
-    document.body.style.overflow = 'hidden';
+    document.body.classList.add('navigation-menu-open');
     document.addEventListener('keydown', closeOnEscape);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      document.body.classList.remove('navigation-menu-open');
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [menuOpen]);

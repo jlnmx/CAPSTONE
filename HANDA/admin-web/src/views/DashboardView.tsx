@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom';
 import { getAdminSnapshot } from '../api';
 import type { AdminSnapshot } from '../types';
 import { EmptyState, InlineNotice, LoadingState, MetricCard, PageHeading } from '../components/UI';
+import { MiniBarChart } from '../components/MiniBarChart';
+import { ProgressBar } from '../components/ProgressBar';
 import { useAuth } from '../auth';
 import { useIncidentUpdates } from '../responderLive';
 
@@ -40,7 +42,6 @@ export default function DashboardView() {
     const dateKey = date.toISOString().slice(0, 10);
     return { day: date.toLocaleDateString('en', { weekday: 'short' }), count: data.evacuees.filter((item) => item.createdAt.slice(0, 10) === dateKey).length };
   }), [data.evacuees]);
-  const maxCount = Math.max(1, ...week.map((point) => point.count));
   const attention = [
     ...(canSeeIncidents ? [{ icon: AlertTriangle, title: 'Active incidents', detail: `${activeIncidents} report${activeIncidents === 1 ? '' : 's'} need response`, to: '/operations', tone: activeIncidents ? 'red' : 'green' }] : []),
     ...(canSeeEvacuation ? [{ icon: Building2, title: 'Center capacity', detail: `${data.centers.filter((center) => center.status === 'full').length} centers currently full`, to: '/centers', tone: 'amber' }] : []),
@@ -69,15 +70,13 @@ export default function DashboardView() {
       <div className="dashboard-grid">
         {canSeeEvacuation && <section className="surface-panel activity-panel">
           <div className="panel-heading"><div><p className="eyebrow">LAST 7 DAYS</p><h2>Evacuee registrations</h2><p className="panel-subtitle">Daily registrations across the response network</p></div></div>
-          {data.evacuees.length ? <div className="chart-area" role="img" aria-label="Evacuee registration count over the past seven days">
-            {week.map((point) => <div className="chart-column" key={point.day}><span className="chart-count">{point.count}</span><div className="chart-track"><span className="chart-bar" style={{ height: `${Math.max(point.count ? 12 : 4, point.count / maxCount * 100)}%` }} /></div><span className="chart-label">{point.day}</span></div>)}
-          </div> : <EmptyState title="No registrations yet" detail="New evacuee registrations will appear here." />}
+          {data.evacuees.length ? <div className="chart-area"><MiniBarChart data={week.map((point) => ({ label: point.day, value: point.count }))} label="Evacuee registration count over the past seven days" /></div> : <EmptyState title="No registrations yet" detail="New evacuee registrations will appear here." />}
         </section>}
         {canSeeIncidents && <>
         <section className="surface-panel incident-panel">
           <div className="panel-heading"><div><p className="eyebrow">RESPONSE STATUS</p><h2>Incident overview</h2><p className="panel-subtitle">Current workload</p></div><Link className="icon-link" to="/operations" aria-label="Open operations"><ArrowRight size={17} /></Link></div>
           <div className="incident-total"><strong>{data.incidents.length}</strong><span>reported incidents</span></div>
-          <div className="incident-meter"><span style={{ width: `${data.incidents.length ? activeIncidents / data.incidents.length * 100 : 0}%` }} /></div>
+          <ProgressBar className="incident-meter" tone="red" label={`Active incidents: ${activeIncidents} of ${data.incidents.length}`} value={data.incidents.length ? activeIncidents / data.incidents.length * 100 : 0} />
           <div className="incident-legend"><span><i className="legend-dot dot-red" /> Active <strong>{activeIncidents}</strong></span><span><i className="legend-dot dot-slate" /> Resolved <strong>{data.incidents.length - activeIncidents}</strong></span></div>
         </section>
         </>}

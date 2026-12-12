@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { getCenterEvacuationRegistrations, getCenters, updateEvacuationRegistrationStatus } from '../api';
 import type { CenterRecord, EvacuationRegistrationRecord } from '../types';
 import { EmptyState, InlineNotice, LoadingState, MetricCard, PageHeading } from '../components/UI';
+import { ProgressBar } from '../components/ProgressBar';
 import { AddEvacueeModal } from './RecordsView';
 import { formatPercentage } from '../format';
 
@@ -107,7 +108,7 @@ export default function CenterDetailView() {
 
   const remaining = Math.max(0, center.capacity - center.currentOccupancy);
   const occupancyPercent = center.capacity > 0 ? Math.min(100, center.currentOccupancy / center.capacity * 100) : 0;
-  const fillTone = occupancyPercent >= 90 ? 'capacity-danger' : occupancyPercent >= 70 ? 'capacity-warning' : 'capacity-good';
+  const progressTone = occupancyPercent >= 90 ? 'danger' : occupancyPercent >= 70 ? 'warning' : 'good';
 
   return <div className="page-content center-detail-page">
     <button className="button-secondary center-back-button" onClick={() => navigate('/centers')}><ArrowLeft size={15} /> All centers</button>
@@ -138,7 +139,7 @@ export default function CenterDetailView() {
         <div><Phone size={15} /><span><small>Contact</small><strong>{center.contactNumber || 'Not provided'}</strong></span></div>
         <div><Clock3 size={15} /><span><small>Capacity</small><strong>{center.currentOccupancy.toLocaleString()} occupied · {remaining.toLocaleString()} remaining</strong></span></div>
       </div>
-      <div className="capacity-track center-detail-capacity"><span className={fillTone} style={{ width: `${occupancyPercent}%` }} /></div>
+      <ProgressBar className="capacity-track center-detail-capacity" label={`Capacity used: ${Math.round(occupancyPercent)} percent`} tone={progressTone} value={occupancyPercent} />
       {center.notes && <p className="center-detail-notes">{center.notes}</p>}
     </section>
 

@@ -269,8 +269,8 @@ export default function UsersView() {
               }
             }} tabIndex={activeUser?.isSuperAdmin ? 0 : undefined} aria-label={activeUser?.isSuperAdmin ? `View ${user.name}'s profile` : undefined}>
               <td><div className="person-cell">
-                <span className="avatar avatar-table" style={user.profilePicture ? { padding: 0, overflow: 'hidden' } : undefined}>
-                  {user.profilePicture ? <img src={user.profilePicture} alt={`${user.name} profile`} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} /> : user.name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}
+                <span className={`avatar avatar-table ${user.profilePicture ? 'avatar-has-picture' : ''}`}>
+                  {user.profilePicture ? <img src={user.profilePicture} alt={`${user.name} profile`} /> : user.name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}
                 </span>
                 <span><strong>{user.name}{user.id === activeUser?.id ? ' · You' : ''}{user.isSuperAdmin ? ' · Superadmin' : ''}</strong><small className="cell-subtitle">{user.email}</small></span>
               </div></td>

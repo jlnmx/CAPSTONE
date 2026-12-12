@@ -5,6 +5,8 @@ import { ACCESS_TOKEN_KEY, apiRequest, getAdminSnapshot, getLogs } from '../api'
 import type { AdminSnapshot, LogRecord } from '../types';
 import { useAuth } from '../auth';
 import { EmptyState, InlineNotice, LoadingState, MetricCard, PageHeading } from '../components/UI';
+import { MiniBarChart } from '../components/MiniBarChart';
+import { ProgressBar } from '../components/ProgressBar';
 import { buildAnalyticsReportHtml, downloadReportFile } from '../reports';
 import { formatPercentage } from '../format';
 import { useIncidentUpdates } from '../responderLive';
@@ -38,11 +40,9 @@ export function AnalyticsView() {
     const key = date.toISOString().slice(0, 10);
     return { label: date.toLocaleDateString(undefined, { weekday: 'short' }), value: data.evacuees.filter((item) => item.createdAt.slice(0, 10) === key).length };
   }), [data.evacuees]);
-  const max = Math.max(1, ...week.map((item) => item.value));
   const resolved = data.incidents.filter((item) => item.status === 'resolved').length;
   const active = data.incidents.length - resolved;
   const resolution = data.incidents.length ? Math.round(resolved / data.incidents.length * 100) : 0;
-  const activeDegrees = data.incidents.length ? active / data.incidents.length * 360 : 0;
   const openCenters = data.centers.filter((center) => center.status !== 'closed');
   const capacity = openCenters.reduce((total, center) => total + center.capacity, 0);
   const occupied = openCenters.reduce((total, center) => total + center.currentOccupancy, 0);
@@ -62,16 +62,18 @@ export function AnalyticsView() {
       <div className="dashboard-grid analytics-grid">
         {canSeeEvacuation && <section className="surface-panel activity-panel analytics-registration-panel">
           <div className="panel-heading"><div><p className="eyebrow">REGISTRATION TREND</p><h2>Evacuees by day</h2><p className="panel-subtitle">New records during the last seven days</p></div></div>
-          <div className="chart-area" role="img" aria-label="Evacuee registrations during the last seven days">
-            {week.map((item) => <div className="chart-column" key={item.label}><span className="chart-count">{item.value}</span><div className="chart-track"><span className="chart-bar" style={{ height: `${Math.max(item.value ? 12 : 4, item.value / max * 100)}%` }} /></div><span className="chart-label">{item.label}</span></div>)}
-          </div>
+          <div className="chart-area"><MiniBarChart data={week.map((item) => ({ label: item.label, value: item.value }))} label="Evacuee registrations during the last seven days" /></div>
         </section>}
         {canSeeIncidents && <section className="surface-panel pie-panel">
           <p className="eyebrow">RESPONSE STATUS</p><h2>Incident breakdown</h2><p className="panel-subtitle">Active and resolved reports</p>
           <div className="incident-pie-layout">
-            <div className="incident-pie" role="img" aria-label={`${active} active and ${resolved} resolved incidents`} style={{ background: `conic-gradient(var(--red) 0deg ${activeDegrees}deg, #929f94 ${activeDegrees}deg 360deg)` }}>
-              <span><strong>{data.incidents.length}</strong><small>incidents</small></span>
-            </div>
+            <svg className="incident-pie" viewBox="0 0 132 132" role="img" aria-label={`${active} active and ${resolved} resolved incidents`}>
+              <circle className="incident-pie-track" cx="66" cy="66" r="52" />
+              {data.incidents.length > 0 && <circle className="incident-pie-active" cx="66" cy="66" r="52" pathLength="100" strokeDasharray={`${active / data.incidents.length * 100} 100`} transform="rotate(-90 66 66)" />}
+              <circle className="incident-pie-hole" cx="66" cy="66" r="35" />
+              <text className="incident-pie-total" x="66" y="65" textAnchor="middle">{data.incidents.length}</text>
+              <text className="incident-pie-caption" x="66" y="79" textAnchor="middle">incidents</text>
+            </svg>
             <div className="incident-pie-legend">
               <div><i className="pie-active" /><span>Active</span><strong>{active}</strong></div>
               <div><i className="pie-resolved" /><span>Resolved</span><strong>{resolved}</strong></div>
@@ -81,7 +83,7 @@ export function AnalyticsView() {
         {canSeeEvacuation && <section className="surface-panel utilization-panel">
           <p className="eyebrow">SHELTER READINESS</p><h2>Center capacity</h2><p className="panel-subtitle">Occupancy in centers not marked closed</p>
           <div className="utilization-number">{capacity ? formatPercentage(occupied / capacity * 100) : '—'}</div>
-          <div className="capacity-track"><span className="capacity-good" style={{ width: `${capacity ? Math.min(occupied / capacity * 100, 100) : 0}%` }} /></div>
+          <ProgressBar className="capacity-track" label={`Center capacity used: ${capacity ? Math.round(Math.min(occupied / capacity * 100, 100)) : 0} percent`} value={capacity ? Math.min(occupied / capacity * 100, 100) : 0} />
           <div className="utilization-meta"><span>Occupied <strong>{occupied}</strong></span><span>Available <strong>{Math.max(0, capacity - occupied)}</strong></span></div>
         </section>}
       </div>
