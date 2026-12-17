@@ -14,7 +14,7 @@ describe('Command Center CSP', () => {
 
   it('uses a strict static fallback policy and disables caching for Command Center HTML', async () => {
     const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
-    assert.equal(config.proxy.matcher, undefined);
+    assert.equal(config.proxy, undefined);
 
     const adminPolicy = config.headers.find((rule) => rule.has?.some(
       (condition) => condition.type === 'host' && condition.value.includes('handa-admin-web'),
@@ -22,7 +22,7 @@ describe('Command Center CSP', () => {
     const mobilePolicy = config.headers.find((rule) => rule.has?.some(
       (condition) => condition.type === 'host' && condition.value.includes('handa-mobile-web'),
     ));
-    const rootCache = config.headers.find((rule) => rule.source === '/' && rule.has?.some(
+    const rootCache = config.headers.find((rule) => rule.source === '/((?!assets/).*)' && rule.has?.some(
       (condition) => condition.type === 'host' && condition.value.includes('handa-admin-web'),
     ));
     const adminCsp = adminPolicy.headers.find((header) => header.key === 'Content-Security-Policy').value;
