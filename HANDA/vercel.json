@@ -16,16 +16,88 @@
           "value": "nosniff"
         },
         {
-          "key": "Content-Security-Policy",
-          "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://maps.googleapis.com https://maps.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://api.mapbox.com https://*.tiles.mapbox.com https://maps.googleapis.com https://mapsresources-pa.googleapis.com https://maps.gstatic.com https://khms0.google.com https://khms1.google.com https://khms2.google.com https://khms3.google.com https://khm.google.com https://khm0.google.com https://khm1.google.com https://tile.openstreetmap.org https://tile.osm.org; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://handa-api.onrender.com https://*.supabase.co wss://*.supabase.co https://maps.googleapis.com https://mapsresources-pa.googleapis.com https://maps.gstatic.com https://api.mapbox.com; frame-src https://www.google.com https://maps.google.com; worker-src blob:"
-        },
-        {
           "key": "Access-Control-Allow-Origin",
           "value": "https://handa-admin-web.vercel.app"
         },
         {
           "key": "Vary",
           "value": "Origin"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "^handa-admin-web(?:-[a-z0-9-]+)?\\.vercel\\.app$"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' https://fonts.googleapis.com https://maps.googleapis.com https://maps.gstatic.com; style-src-attr 'none'; img-src 'self' data: blob: https://maps.googleapis.com https://mapsresources-pa.googleapis.com https://maps.gstatic.com https://khms0.google.com https://khms1.google.com https://khms2.google.com https://khms3.google.com https://khm.google.com https://khm0.google.com https://khm1.google.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://handa-api.onrender.com https://*.supabase.co wss://*.supabase.co https://maps.googleapis.com https://mapsresources-pa.googleapis.com https://maps.gstatic.com; frame-src https://www.google.com https://maps.google.com; worker-src blob:"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "^handa-mobile-web(?:-[a-z0-9-]+)?\\.vercel\\.app$"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://maps.googleapis.com https://maps.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://api.mapbox.com https://*.tiles.mapbox.com https://maps.googleapis.com https://mapsresources-pa.googleapis.com https://maps.gstatic.com https://khms0.google.com https://khms1.google.com https://khms2.google.com https://khms3.google.com https://khm.google.com https://khm0.google.com https://khm1.google.com https://tile.openstreetmap.org https://tile.osm.org; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://handa-api.onrender.com https://*.supabase.co wss://*.supabase.co https://maps.googleapis.com https://mapsresources-pa.googleapis.com https://maps.gstatic.com https://api.mapbox.com; frame-src https://www.google.com https://maps.google.com; worker-src blob:"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "^handa-admin-web(?:-[a-z0-9-]+)?\\.vercel\\.app$"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, private"
+        },
+        {
+          "key": "Pragma",
+          "value": "no-cache"
+        },
+        {
+          "key": "Expires",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "has": [
+        {
+          "type": "host",
+          "value": "^handa-admin-web(?:-[a-z0-9-]+)?\\.vercel\\.app$"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, private"
+        },
+        {
+          "key": "Pragma",
+          "value": "no-cache"
+        },
+        {
+          "key": "Expires",
+          "value": "0"
         }
       ]
     }

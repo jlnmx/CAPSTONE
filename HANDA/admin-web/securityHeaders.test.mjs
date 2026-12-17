@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import { createContentSecurityPolicy, injectNonceIntoHtml } from './securityHeaders.mjs';
 
@@ -9,6 +10,26 @@ describe('Command Center CSP', () => {
     assert.ok(policy.includes("'nonce-randomNonce123='"));
     assert.ok(policy.includes("style-src-attr 'none'"));
     assert.ok(!policy.includes('unsafe-inline'));
+  });
+
+  it('uses a strict static fallback policy and disables caching for Command Center HTML', async () => {
+    const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+    const adminPolicy = config.headers.find((rule) => rule.has?.some(
+      (condition) => condition.type === 'host' && condition.value.includes('handa-admin-web'),
+    ));
+    const mobilePolicy = config.headers.find((rule) => rule.has?.some(
+      (condition) => condition.type === 'host' && condition.value.includes('handa-mobile-web'),
+    ));
+    const rootCache = config.headers.find((rule) => rule.source === '/' && rule.has?.some(
+      (condition) => condition.type === 'host' && condition.value.includes('handa-admin-web'),
+    ));
+    const adminCsp = adminPolicy.headers.find((header) => header.key === 'Content-Security-Policy').value;
+    const mobileCsp = mobilePolicy.headers.find((header) => header.key === 'Content-Security-Policy').value;
+
+    assert.ok(!adminCsp.includes('unsafe-inline'));
+    assert.ok(adminCsp.includes("style-src-attr 'none'"));
+    assert.ok(mobileCsp.includes("style-src 'self' 'unsafe-inline'"));
+    assert.equal(rootCache.headers.find((header) => header.key === 'Cache-Control').value, 'no-store, no-cache, must-revalidate, private');
   });
 
   it('adds the response nonce to script and stylesheet elements without duplicating it', () => {
