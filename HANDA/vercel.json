@@ -1,7 +1,6 @@
 {
   "proxy": {
-    "entrypoint": "middleware.ts",
-    "matcher": ["/((?!assets/).*)"]
+    "entrypoint": "middleware.ts"
   },
   "headers": [
     {
