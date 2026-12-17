@@ -10,7 +10,7 @@ Connect the `CAPSTONE` repository to Render and set the Blueprint file path to `
 - `handa-mobile-web`: Expo web export.
 - `handa-admin-web`: Vite admin console.
 
-The admin static site sets a Content Security Policy that allows only the Command Center's own assets, its API and Supabase connections, and the Google Maps resources it uses. The same policy is configured for the Vercel admin project in `vercel.json`.
+The Command Center generates a fresh Content Security Policy nonce for each HTML response on both hosts. Inline style attributes are blocked; charts and cached map markers use SVG attributes, and Google Maps receives the response nonce. Render serves the built admin app through `admin-web/server.mjs`; its Blueprint pins Node.js 22. The Vercel project uses Routing Middleware to add the same nonce-based policy. The resident/responder static site also sets a CSP on Render and Vercel responses; its policy permits inline styles required by React Native Web but restricts scripts to the same origin and Google Maps.
 
 The API uses the existing PostgreSQL database. During the initial Blueprint setup, provide `DATABASE_URL` from the database provider. For Supabase, use its Session pooler URL and preserve `sslmode=require`; see [backend/README.md](backend/README.md). Render generates `AUTH_SECRET` for the API. Set `REALTIME_JWT_PRIVATE_KEY` on the API service to the private JWK matching the verification key configured in Supabase; the key is server-only and is never added to either frontend.
 
@@ -53,8 +53,10 @@ Create two separate Vercel projects from the same Git repository. For both, set 
 - Project name: `handa-admin-web`
 - Build command: `npm run admin:build`
 - Output directory: `admin-web/dist`
+- Set the Vercel project’s Node.js version to `22.x`.
 - Environment variable: `VITE_API_URL=https://handa-api.onrender.com`
 - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (public Supabase project URL and anon/publishable key)
+- Add `HANDA_CSP_INTERNAL_TOKEN` as a random secret in the Vercel project’s Preview and Production environments. The middleware uses it only to retrieve the static HTML document internally; do not expose it through a `VITE_` variable. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`.
 
 Set the API URL for both Preview and Production environments. If using Mapbox, set its optional token in both environments as well. Vite and Expo inline public values during the build, so redeploy after changing them. Restrict the Mapbox public token to the deployed site URLs in the Mapbox dashboard; never use a secret server token in a frontend build.
 
